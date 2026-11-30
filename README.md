@@ -1,0 +1,93 @@
+# Service Road desktop
+
+The Service Road dispatcher command center as a desktop app for Windows 11 and macOS. It is a [Tauri 2](https://v2.tauri.app) shell around the Ops web app: a native window shows the real product (by default `https://solutions.serviceroad.ca`), and the shell adds what a browser tab can't do well:
+
+- **Native window.** On Windows it uses the standard Windows 11 title bar, so Snap Layouts and the caption buttons work as normal, with a Mica backdrop behind it. The window uses the light theme.
+- **Tray icon.** Closing the window keeps the app running in the tray, so notifications keep coming. The tray menu has Open, Notify me about new tickets (on/off), Reload, Open in browser, and Quit.
+- **New-ticket notifications (the Wire).** While you are signed in, the page checks `/api/ops/tickets` every 30 seconds. When a ticket appears that this computer hasn't seen before, you get a Windows toast (or a macOS notification). The first check after install only records the existing tickets, so you don't get a burst of old ones.
+- **One running copy.** Starting the app again brings the existing window to the front.
+- **Links to other sites** open in your default browser. Only Service Road hosts and localhost stay inside the app.
+- **Loading screen.** A light screen shows while Ops loads, and an offline screen with a Try again button appears if the server can't be reached.
+
+Security: the Ops pages can call exactly one desktop command, `wire_new`, which only shows a notification. Pages have no file system, shell or other native access. This is set in [`src-tauri/capabilities/ops-remote.json`](src-tauri/capabilities/ops-remote.json) and [`src-tauri/build.rs`](src-tauri/build.rs).
+
+## Point it at a different server
+
+```bash
+SR_URL=http://localhost:8792 npm run dev
+```
+
+You can also use the installed app with `--url`, for example `"Service Road.exe" --url http://localhost:8792`. The default is `https://solutions.serviceroad.ca`. To use the demo workspace, pass `https://demo.serviceroad.ca`.
+
+## One-time setup on a Mac
+
+These tools are all free and open source.
+
+```bash
+brew install rustup llvm nsis
+```
+
+```bash
+rustup default stable && rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin
+```
+
+```bash
+cargo install --locked cargo-xwin
+```
+
+```bash
+npm install
+```
+
+The Windows build needs LLVM on your PATH: `export PATH="/opt/homebrew/opt/llvm/bin:$PATH"`. Homebrew's `rustup` lives at `/opt/homebrew/opt/rustup/bin`, so put that on PATH too.
+
+## Build
+
+Windows installer, cross-compiled on the Mac. Tauri documents this route and marks it experimental. The first build downloads the Windows SDK into `XWIN_CACHE_DIR`.
+
+```bash
+XWIN_CACHE_DIR="$HOME/Library/Caches/cargo-xwin" npm run build:win
+```
+
+Output: `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Service Road_<version>_x64-setup.exe`
+
+macOS disk image, as one universal build for Apple silicon and Intel Macs:
+
+```bash
+npm run build:mac
+```
+
+Output: `src-tauri/target/universal-apple-darwin/release/bundle/dmg/Service Road_<version>_universal.dmg`
+
+## Install
+
+**Windows 11.** Run `Service Road_<version>_x64-setup.exe`. It installs for the current user, so no admin prompt appears. It adds a Start menu entry under **Service Road** and an uninstaller in Settings > Apps. WebView2 is already part of Windows 11; if a PC is missing it, the installer downloads it silently.
+
+The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Signing it requires a code-signing certificate, which is a paid purchase and has not been made.
+
+**macOS.** Open the .dmg and drag Service Road to Applications. The app is not signed or notarized (that needs a paid Apple Developer membership). The first time, right-click the app and choose **Open**, or go to System Settings > Privacy & Security and click **Open Anyway**.
+
+## What a real Windows PC still needs to confirm
+
+The Mac can build the Windows installer but cannot run it. On a Windows 11 PC, check:
+
+1. The installer runs, the Start menu entry appears, and the uninstaller removes the app cleanly.
+2. The Mica backdrop shows in the title bar and on the loading screen, and Snap Layouts appear when you hover the maximize button.
+3. Toast notifications appear. Tauri notes these only work in the installed app, not in `tauri dev`. Also confirm they show the Service Road name and icon.
+4. The tray icon appears and its menu works. Closing the window hides it to the tray, and Quit exits.
+5. Sign-in to `solutions.serviceroad.ca` persists across restarts (the WebView2 profile keeps the `sh_session` cookie).
+6. High-DPI scaling looks right at 125% and 150%.
+
+## MSI
+
+A `.msi` can only be built on Windows, because WiX only runs on Windows. On a Windows PC with Rust and Node installed, run `npx tauri build --bundles msi`. The NSIS `setup.exe` built on the Mac covers normal installs. An MSI is useful mainly for IT deployment through Intune or Group Policy.
+
+## Layout
+
+```
+src/index.html                    loading and offline screen (the window's first page)
+src-tauri/src/lib.rs              window, tray, notifications, link handling, Wire watcher script
+src-tauri/tauri.conf.json         app name, identifier, installer settings
+src-tauri/capabilities/           what the Ops pages are allowed to call
+src-tauri/icons/                  generated from assets/icon-source.png with `npm run icons`
+```

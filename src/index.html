@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service Road</title>
+<style>
+  :root { --paper: #F7F4EE; --card: #FFFFFF; --ink: #16140F; --muted: #6B665C; --gold: #C9A86A; --deep: #8C6A35; --line: #E6E0D4; }
+  html, body { margin: 0; height: 100%; }
+  /* Transparent on Windows so the Mica backdrop shows while the Ops app loads. */
+  body { background: var(--paper); color: var(--ink); font: 400 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; display: grid; place-items: center; }
+  body.mica { background: transparent; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; width: min(420px, 86vw); box-shadow: 0 1px 2px rgba(22,20,15,.06); }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .01em; }
+  .rule { width: 28px; height: 3px; background: var(--gold); border-radius: 2px; }
+  p { margin: 14px 0 0; color: var(--muted); }
+  .bar { margin-top: 18px; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 35%; background: var(--deep); animation: slide 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; } }
+  button { margin-top: 18px; font: inherit; font-weight: 600; color: var(--card); background: var(--ink); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
+</style>
+</head>
+<body>
+  <main class="card" aria-live="polite">
+    <div class="mark"><span class="rule" aria-hidden="true"></span>Service Road</div>
+    <div id="loading">
+      <p>Connecting to <code id="host">Ops</code></p>
+      <div class="bar" aria-hidden="true"><i></i></div>
+    </div>
+    <div id="offline" hidden>
+      <p>Can't reach <code id="host2">Ops</code>. Check this computer's internet connection, then try again.</p>
+      <button id="retry" type="button">Try again</button>
+    </div>
+  </main>
+<script>
+  const target = (window.__SR_DESKTOP__ && window.__SR_DESKTOP__.target) || 'https://solutions.serviceroad.ca';
+  if (navigator.userAgent.includes('Windows')) document.body.classList.add('mica');
+  const host = new URL(target).host;
+  document.getElementById('host').textContent = host;
+  document.getElementById('host2').textContent = host;
+
+  async function go() {
+    document.getElementById('loading').hidden = false;
+    document.getElementById('offline').hidden = true;
+    try {
+      // Opaque request: just confirms the server answers before we leave this screen.
+      await fetch(target, { mode: 'no-cors', cache: 'no-store' });
+      location.replace(target);
+    } catch {
+      document.getElementById('loading').hidden = true;
+      document.getElementById('offline').hidden = false;
+      document.getElementById('retry').focus();
+    }
+  }
+  document.getElementById('retry').addEventListener('click', go);
+  window.addEventListener('online', go);
+  go();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ops-remote",
+  "description": "Lets the Service Road Ops pages (and the local loading screen) report new Wire tickets to the desktop shell. Nothing else.",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "https://solutions.serviceroad.ca/*",
+      "https://demo.serviceroad.ca/*",
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
+  },
+  "permissions": ["allow-wire-new"]
+}

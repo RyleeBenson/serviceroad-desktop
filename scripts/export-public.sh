@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Export a clean, single-commit tree for the public download repo.
+# It never pushes: it only writes ../serviceroad-desktop-public and makes one
+# local commit there. Private history, caches and build output stay behind.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT="${1:-../serviceroad-desktop-public}"
+
+if [ -n "$(git status --porcelain)" ]; then echo "Commit first: the export is taken from HEAD."; exit 1; fi
+rm -rf "$OUT" && mkdir -p "$OUT"
+git archive HEAD | tar -x -C "$OUT"
+
+# Scrub check: no secrets, keys or personal addresses may leave.
+if grep -rIlE --exclude=export-public.sh -- '-----BEGIN [A-Z ]*PRIVATE KEY|AccountKey=|sv=20[0-9]{2}-|@gmail\.com|\.dev\.vars|kv-solutions|sr-solutions-pg' "$OUT"; then
+  echo "Scrub check failed on the files above. Nothing was committed."; exit 1
+fi
+
+cd "$OUT"
+git init -q -b main
+git add -A
+GIT_AUTHOR_NAME="Service Road" GIT_AUTHOR_EMAIL="noreply@serviceroad.ca" \
+GIT_COMMITTER_NAME="Service Road" GIT_COMMITTER_EMAIL="noreply@serviceroad.ca" \
+  git commit -q -m "Service Road desktop $(node -p "require('./package.json').version")"
+echo "Public tree ready at $(pwd) (one commit, no remote)."
