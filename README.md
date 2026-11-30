@@ -71,7 +71,7 @@ The installer is not code-signed yet, so Windows SmartScreen shows "Windows prot
 
 ## Download
 
-Installers are published on the public repo's [Releases page](https://github.com/RyleeBenson/serviceroad-desktop/releases). Each release has `Service Road_<version>_x64-setup.exe` for Windows, `Service Road_<version>_universal.dmg` for macOS, and `SHA256SUMS.txt`.
+Installers are published on the public repo's [Releases page](https://github.com/RyleeBenson/serviceroad-desktop/releases). Each release has `Service.Road_<version>_x64-setup.exe` for Windows, `Service.Road_<version>_universal.dmg` for macOS, and `SHA256SUMS.txt`.
 
 ## What a real Windows PC still needs to confirm
 
