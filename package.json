@@ -7,7 +7,7 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build:mac": "tauri build --target universal-apple-darwin --bundles dmg",
-    "build:win": "tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc",
+    "build:win": "PATH=\"$PWD/scripts/makensis-docker:/opt/homebrew/opt/llvm/bin:$PATH\" tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc",
     "icons": "tauri icon assets/icon-source.png"
   },
   "devDependencies": {

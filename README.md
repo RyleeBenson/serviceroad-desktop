@@ -24,7 +24,7 @@ You can also use the installed app with `--url`, for example `"Service Road.exe"
 These tools are all free and open source.
 
 ```bash
-brew install rustup llvm nsis
+brew install rustup llvm
 ```
 
 ```bash
@@ -39,7 +39,9 @@ cargo install --locked cargo-xwin
 npm install
 ```
 
-The Windows build needs LLVM on your PATH: `export PATH="/opt/homebrew/opt/llvm/bin:$PATH"`. Homebrew's `rustup` lives at `/opt/homebrew/opt/rustup/bin`, so put that on PATH too.
+Homebrew's `rustup` lives at `/opt/homebrew/opt/rustup/bin`; put it and `~/.cargo/bin` on your PATH.
+
+**NSIS runs in Docker.** Homebrew's `makensis` 3.13 crashes with `std::bad_alloc` on macOS 27, even on a ten-line script and even when built from source. `npm run build:win` puts [`scripts/makensis-docker/makensis`](scripts/makensis-docker/makensis) first on PATH. That wrapper runs Debian's NSIS 3.11 in a container with the same paths mounted. Docker Desktop must be running. The first build creates a small local image called `sr-makensis`.
 
 ## Build
 
@@ -49,7 +51,7 @@ Windows installer, cross-compiled on the Mac. Tauri documents this route and mar
 XWIN_CACHE_DIR="$HOME/Library/Caches/cargo-xwin" npm run build:win
 ```
 
-Output: `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Service Road_<version>_x64-setup.exe`
+Output: `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Service Road_<version>_x64-setup.exe` (about 1.7 MB). The app inside links only Windows system DLLs, with the C runtime built in, so no Visual C++ redistributable is needed.
 
 macOS disk image, as one universal build for Apple silicon and Intel Macs:
 
@@ -66,6 +68,10 @@ Output: `src-tauri/target/universal-apple-darwin/release/bundle/dmg/Service Road
 The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Signing it requires a code-signing certificate, which is a paid purchase and has not been made.
 
 **macOS.** Open the .dmg and drag Service Road to Applications. The app is not signed or notarized (that needs a paid Apple Developer membership). The first time, right-click the app and choose **Open**, or go to System Settings > Privacy & Security and click **Open Anyway**.
+
+## Download
+
+Installers are published on the public repo's [Releases page](https://github.com/RyleeBenson/serviceroad-desktop/releases). Each release has `Service Road_<version>_x64-setup.exe` for Windows, `Service Road_<version>_universal.dmg` for macOS, and `SHA256SUMS.txt`.
 
 ## What a real Windows PC still needs to confirm
 

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Drop-in `makensis` that runs Debian's NSIS in Docker with the same paths
+# mounted, so the absolute paths in Tauri's generated installer.nsi resolve.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+cache="$HOME/Library/Caches/tauri"
+mkdir -p "$cache"
+docker image inspect sr-makensis >/dev/null 2>&1 || docker build -q -t sr-makensis "$here" >/dev/null
+exec docker run --rm -v "$repo:$repo" -v "$cache:$cache" -w "$PWD" sr-makensis "$@"
