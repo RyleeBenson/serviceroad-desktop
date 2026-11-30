@@ -18,7 +18,9 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-const DEFAULT_URL: &str = "https://solutions.serviceroad.ca";
+const LIVE_URL: &str = "https://solutions.serviceroad.ca";
+/// Northbound Field Services: the made-up demo company with sample data.
+const DEMO_URL: &str = "https://demo.serviceroad.ca/try";
 
 /// Hosts that stay inside the app window. Everything else opens in the
 /// default browser.
@@ -37,8 +39,9 @@ struct Shell {
 }
 
 /// Which Ops server to load: `--url <address>` on the command line, then the
-/// `SR_URL` environment variable, then production.
-fn target_url() -> Url {
+/// `SR_URL` environment variable, then the workspace picked in the tray menu
+/// (saved in the app's config folder), then the live workspace.
+fn target_url(saved: Option<Workspace>) -> Url {
     let mut args = std::env::args().skip(1);
     let mut from_arg = None;
     while let Some(a) = args.next() {
@@ -50,11 +53,50 @@ fn target_url() -> Url {
     }
     let raw = from_arg
         .or_else(|| std::env::var("SR_URL").ok())
-        .unwrap_or_else(|| DEFAULT_URL.to_string());
+        .unwrap_or_else(|| saved.unwrap_or(Workspace::Live).url().to_string());
     match Url::parse(&raw) {
         Ok(u) if u.scheme() == "https" || u.scheme() == "http" => u,
         _ => panic!("Not a web address: {raw}. Use something like https://solutions.serviceroad.ca or http://localhost:8792"),
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Workspace {
+    Live,
+    Demo,
+}
+
+impl Workspace {
+    fn url(self) -> &'static str {
+        match self {
+            Workspace::Live => LIVE_URL,
+            Workspace::Demo => DEMO_URL,
+        }
+    }
+}
+
+fn workspace_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("workspace"))
+}
+
+fn load_workspace(app: &AppHandle) -> Option<Workspace> {
+    match std::fs::read_to_string(workspace_file(app)?).ok()?.trim() {
+        "demo" => Some(Workspace::Demo),
+        "live" => Some(Workspace::Live),
+        _ => None,
+    }
+}
+
+/// Saves the choice and restarts, so the window, loading screen and ticket
+/// watcher all start clean on the new address.
+fn switch_workspace(app: &AppHandle, ws: Workspace) {
+    if let Some(f) = workspace_file(app) {
+        if let Some(dir) = f.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(f, if ws == Workspace::Demo { "demo" } else { "live" });
+    }
+    app.restart();
 }
 
 fn stays_in_app(u: &Url) -> bool {
@@ -156,22 +198,23 @@ fn init_script(target: &Url) -> String {
 }
 
 pub fn run() {
-    let target = target_url();
-
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Shell {
-            target: target.clone(),
-            notify: AtomicBool::new(true),
-            told_about_tray: AtomicBool::new(false),
-        })
         .invoke_handler(tauri::generate_handler![wire_new])
         .setup(move |app| {
             let handle = app.handle().clone();
+            let saved = load_workspace(&handle);
+            let target = target_url(saved);
+            let on_demo = target.host_str() == Some("demo.serviceroad.ca");
+            app.manage(Shell {
+                target: target.clone(),
+                notify: AtomicBool::new(true),
+                told_about_tray: AtomicBool::new(false),
+            });
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
             // Mica backdrop behind it, light theme to match the Ops app.
@@ -232,12 +275,15 @@ pub fn run() {
             // Tray icon and menu.
             let open = MenuItem::with_id(app, "open", "Open Service Road", true, None::<&str>)?;
             let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, true, None::<&str>)?;
+            let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", true, !on_demo, None::<&str>)?;
+            let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", true, on_demo, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Service Road", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &reload, &browser, &sep2, &quit])?;
+            let sep3 = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &reload, &browser, &sep3, &quit])?;
 
             let notify_item = notify.clone();
             TrayIconBuilder::with_id("main")
@@ -261,6 +307,8 @@ pub fn run() {
                         let url = app.state::<Shell>().target.to_string();
                         let _ = app.opener().open_url(url, None::<&str>);
                     }
+                    "ws-live" => switch_workspace(app, Workspace::Live),
+                    "ws-demo" => switch_workspace(app, Workspace::Demo),
                     "quit" => app.exit(0),
                     _ => {}
                 })

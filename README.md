@@ -67,7 +67,9 @@ Output: `src-tauri/target/universal-apple-darwin/release/bundle/dmg/Service Road
 
 The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Signing it requires a code-signing certificate, which is a paid purchase and has not been made.
 
-**macOS.** Open the .dmg and drag Service Road to Applications. The app is not signed or notarized (that needs a paid Apple Developer membership). The first time, right-click the app and choose **Open**, or go to System Settings > Privacy & Security and click **Open Anyway**.
+**macOS.** Open the .dmg and drag Service Road to Applications. The app isn't notarized by Apple yet; that needs an active Apple Developer Program membership, and enrollment is pending. Until then, macOS says it "could not verify Service Road is free of malware". Click **Done**, open **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to Service Road, then confirm. You only do this once. On macOS 15 and later, right-click > Open no longer gets past this warning.
+
+**Northbound demo or your workspace.** The tray icon (menu bar on a Mac) lets you switch between **My workspace** (solutions.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
 
 ## Download
 
