@@ -53,7 +53,7 @@ fn target_url(saved: Option<Workspace>) -> Url {
     }
     let raw = from_arg
         .or_else(|| std::env::var("SR_URL").ok())
-        .unwrap_or_else(|| saved.unwrap_or(Workspace::Live).url().to_string());
+        .unwrap_or_else(|| saved.unwrap_or(Workspace::Demo).url().to_string());
     match Url::parse(&raw) {
         Ok(u) if u.scheme() == "https" || u.scheme() == "http" => u,
         _ => panic!("Not a web address: {raw}. Use something like https://solutions.serviceroad.ca or http://localhost:8792"),

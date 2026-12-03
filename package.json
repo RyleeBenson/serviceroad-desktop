@@ -1,7 +1,7 @@
 {
   "name": "serviceroad-desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Service Road dispatcher command center for Windows and macOS (Tauri 2 shell around the Ops app).",
   "scripts": {
     "tauri": "tauri",
