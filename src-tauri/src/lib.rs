@@ -18,6 +18,9 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+#[cfg(target_os = "macos")]
+mod mac_dialogs;
+
 const LIVE_URL: &str = "https://solutions.serviceroad.ca";
 /// Northbound Field Services: the made-up demo company with sample data.
 const DEMO_URL: &str = "https://demo.serviceroad.ca/try";
@@ -377,6 +380,11 @@ pub fn run() {
             }
 
             let window = builder.build()?;
+
+            // Mac: the page's alert/confirm/prompt (Void asks for a reason)
+            // need native dialogs; WKWebView shows none on its own.
+            #[cfg(target_os = "macos")]
+            let _ = window.with_webview(|wv| unsafe { mac_dialogs::install(wv.inner()) });
 
             // On a screen smaller than the default window, open maximized
             // instead of hanging off the edges.
