@@ -3,13 +3,14 @@
 The Service Road dispatcher command center as a desktop app for Windows 11 and macOS. It is a [Tauri 2](https://v2.tauri.app) shell around the Ops web app: a native window shows the real product (by default `https://solutions.serviceroad.ca`), and the shell adds what a browser tab can't do well:
 
 - **Native window.** On Windows it uses the standard Windows 11 title bar, so Snap Layouts and the caption buttons work as normal, with a Mica backdrop behind it. The window uses the light theme.
-- **Tray icon.** Closing the window keeps the app running in the tray, so notifications keep coming. The tray menu has Open, Notify me about new tickets (on/off), Reload, Open in browser, and Quit.
-- **New-ticket notifications (the Wire).** While you are signed in, the page checks `/api/ops/tickets` every 30 seconds. When a ticket appears that this computer hasn't seen before, you get a Windows toast (or a macOS notification). The first check after install only records the existing tickets, so you don't get a burst of old ones.
+- **Tray icon.** Closing the window keeps the app running in the tray (the menu bar on a Mac), so notifications keep coming. The tray menu has Open, Notify me about new tickets (on/off, remembered), the workspace switch, Reload, Open in browser (the page you're on), and Quit. On Windows a left click opens the window and a right click opens the menu; on a Mac a click opens the menu, and clicking the Dock icon brings the window back.
+- **New-ticket notifications (the Wire).** While you are signed in, the page checks `/api/ops/tickets` every 30 seconds. When a ticket appears that this computer hasn't seen before, you get a Windows toast (or a macOS notification). The first check after install only records the existing tickets, so you don't get a burst of old ones. The check keeps running while the window is closed to the tray (a Web Lock on Windows, background throttling turned off on macOS 14 and later). If your session runs out, you get one notification saying alerts are paused until you sign in again.
 - **One running copy.** Starting the app again brings the existing window to the front.
 - **Links to other sites** open in your default browser. Only Service Road hosts and localhost stay inside the app.
-- **Loading screen.** A light screen shows while Ops loads, and an offline screen with a Try again button appears if the server can't be reached.
+- **Loading screen.** A light screen shows while Ops loads. If the server can't be reached, or takes more than 15 seconds, an offline screen with a Try again button appears, and it also retries on its own every 20 seconds and as soon as the network comes back.
+- **Small screens.** On a screen smaller than the default window (a 1366x768 laptop, or 1080p at 150%), the window opens maximized.
 
-Security: the Ops pages can call exactly one desktop command, `wire_new`, which only shows a notification. Pages have no file system, shell or other native access. This is set in [`src-tauri/capabilities/ops-remote.json`](src-tauri/capabilities/ops-remote.json) and [`src-tauri/build.rs`](src-tauri/build.rs).
+Security: the Ops pages can call exactly three desktop commands, all from the Wire watcher: `wire_new` and `wire_signed_out` only show a notification, and `wire_signed_in` only clears a flag. Pages have no file system, shell or other native access. This is set in [`src-tauri/capabilities/ops-remote.json`](src-tauri/capabilities/ops-remote.json) and [`src-tauri/build.rs`](src-tauri/build.rs).
 
 ## Point it at a different server
 
@@ -17,7 +18,7 @@ Security: the Ops pages can call exactly one desktop command, `wire_new`, which 
 SR_URL=http://localhost:8792 npm run dev
 ```
 
-You can also use the installed app with `--url`, for example `"Service Road.exe" --url http://localhost:8792`. The default is `https://solutions.serviceroad.ca`. To use the demo workspace, pass `https://demo.serviceroad.ca`.
+An address that isn't http(s) is ignored and the app opens the saved workspace instead. While `--url` or `SR_URL` is set, the workspace switch in the tray is greyed out. You can also use the installed app with `--url`, for example `"Service Road.exe" --url http://localhost:8792`. The default is `https://solutions.serviceroad.ca`. To use the demo workspace, pass `https://demo.serviceroad.ca`.
 
 ## One-time setup on a Mac
 

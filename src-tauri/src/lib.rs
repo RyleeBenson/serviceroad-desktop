@@ -36,12 +36,15 @@ struct Shell {
     target: Url,
     notify: AtomicBool,
     told_about_tray: AtomicBool,
+    /// Set while the Wire watcher has told this person they were signed out,
+    /// so the alert shows once per signed-out spell, not every 30 seconds.
+    told_signed_out: AtomicBool,
 }
 
-/// Which Ops server to load: `--url <address>` on the command line, then the
-/// `SR_URL` environment variable, then the workspace picked in the tray menu
-/// (saved in the app's config folder), then the live workspace.
-fn target_url(saved: Option<Workspace>) -> Url {
+/// An address given with `--url` or `SR_URL`, if any. A value that is not an
+/// http(s) address is reported and ignored, so a typo in a shortcut can't
+/// stop the app from opening (release builds abort on panic, with no message).
+fn override_url() -> Option<Url> {
     let mut args = std::env::args().skip(1);
     let mut from_arg = None;
     while let Some(a) = args.next() {
@@ -51,13 +54,24 @@ fn target_url(saved: Option<Workspace>) -> Url {
             from_arg = Some(v.to_string());
         }
     }
-    let raw = from_arg
-        .or_else(|| std::env::var("SR_URL").ok())
-        .unwrap_or_else(|| saved.unwrap_or(Workspace::Demo).url().to_string());
-    match Url::parse(&raw) {
-        Ok(u) if u.scheme() == "https" || u.scheme() == "http" => u,
-        _ => panic!("Not a web address: {raw}. Use something like https://solutions.serviceroad.ca or http://localhost:8792"),
+    let raw = from_arg.or_else(|| std::env::var("SR_URL").ok().filter(|v| !v.trim().is_empty()))?;
+    match Url::parse(raw.trim()) {
+        Ok(u) if u.scheme() == "https" || u.scheme() == "http" => Some(u),
+        _ => {
+            eprintln!("Ignoring {raw:?}: not a web address. Use something like https://solutions.serviceroad.ca or http://localhost:8792");
+            None
+        }
     }
+}
+
+/// Which Ops server to load: `--url <address>` on the command line, then the
+/// `SR_URL` environment variable, then the workspace picked in the tray menu
+/// (saved in the app's config folder), then the Northbound demo (fresh
+/// installs open the demo first).
+fn target_url(over: Option<&Url>, saved: Option<Workspace>) -> Url {
+    over.cloned().unwrap_or_else(|| {
+        Url::parse(saved.unwrap_or(Workspace::Demo).url()).expect("built-in workspace address")
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -75,12 +89,31 @@ impl Workspace {
     }
 }
 
-fn workspace_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("workspace"))
+/// Small settings, one file each in the app's config folder:
+/// `workspace` (demo/live), `notify` (on/off), `told-tray` (present once the
+/// "still running" notice has been shown).
+fn setting_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join(name))
+}
+
+fn read_setting(app: &AppHandle, name: &str) -> Option<String> {
+    std::fs::read_to_string(setting_file(app, name)?)
+        .ok()
+        .map(|v| v.trim().to_string())
+}
+
+fn write_setting(app: &AppHandle, name: &str, value: &str) {
+    let Some(f) = setting_file(app, name) else { return };
+    if let Some(dir) = f.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&f, value) {
+        eprintln!("Could not save {name} setting to {}: {e}", f.display());
+    }
 }
 
 fn load_workspace(app: &AppHandle) -> Option<Workspace> {
-    match std::fs::read_to_string(workspace_file(app)?).ok()?.trim() {
+    match read_setting(app, "workspace")?.as_str() {
         "demo" => Some(Workspace::Demo),
         "live" => Some(Workspace::Live),
         _ => None,
@@ -88,14 +121,10 @@ fn load_workspace(app: &AppHandle) -> Option<Workspace> {
 }
 
 /// Saves the choice and restarts, so the window, loading screen and ticket
-/// watcher all start clean on the new address.
+/// watcher all start clean on the new address. The single-instance lock is
+/// released before the new copy starts (tauri-plugin-single-instance 2.5).
 fn switch_workspace(app: &AppHandle, ws: Workspace) {
-    if let Some(f) = workspace_file(app) {
-        if let Some(dir) = f.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(f, if ws == Workspace::Demo { "demo" } else { "live" });
-    }
+    write_setting(app, "workspace", if ws == Workspace::Demo { "demo" } else { "live" });
     app.restart();
 }
 
@@ -146,6 +175,29 @@ fn wire_new(app: AppHandle, tickets: Vec<WireTicket>) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
+/// Called by the Wire watcher when the tickets check starts failing with
+/// "sign in first" after it had been working: the session ran out, so new
+/// tickets would stop arriving without anyone noticing.
+#[tauri::command]
+fn wire_signed_out(app: AppHandle) {
+    let shell = app.state::<Shell>();
+    if !shell.notify.load(Ordering::Relaxed) || shell.told_signed_out.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title("Signed out of Service Road")
+        .body("New-ticket alerts are paused. Open Service Road and sign in to turn them back on.")
+        .show();
+}
+
+/// Called by the Wire watcher once a tickets check works again.
+#[tauri::command]
+fn wire_signed_in(app: AppHandle) {
+    app.state::<Shell>().told_signed_out.store(false, Ordering::Relaxed);
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -169,13 +221,27 @@ fn init_script(target: &Url) -> String {
 
   const KEY = 'sr-desktop:wire-seen';
   const EVERY_MS = 30000;
+  const invoke = (cmd, args) => window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke(cmd, args) : Promise.resolve();
+  // Hold a Web Lock for the life of the page. Chromium (WebView2) does not
+  // freeze or discard a page that holds one, so the 30-second check keeps
+  // running while the window is closed to the tray. macOS uses Tauri's
+  // background_throttling setting instead.
+  if (navigator.locks) navigator.locks.request('sr-desktop:keep-awake', () => new Promise(() => {{}})).catch(() => {{}});
+  let signedIn = null;
   const load = () => {{ try {{ return JSON.parse(localStorage.getItem(KEY) || 'null'); }} catch {{ return null; }} }};
   let seen = load();
 
   async function check() {{
     try {{
       const r = await fetch('/api/ops/tickets', {{ credentials: 'same-origin', headers: {{ accept: 'application/json' }} }});
-      if (!r.ok) return; // signed out, or this role can't read tickets
+      if (r.status === 401) {{
+        // Was signed in, now isn't: the session ran out. Tell them once.
+        if (signedIn === true) await invoke('wire_signed_out');
+        signedIn = false;
+        return;
+      }}
+      if (!r.ok) return; // this role can't read tickets, or a server hiccup
+      if (signedIn !== true) {{ signedIn = true; await invoke('wire_signed_in'); }}
       const data = await r.json();
       const list = Array.isArray(data.tickets) ? data.tickets : [];
       const ids = list.map(t => t.id);
@@ -184,8 +250,8 @@ fn init_script(target: &Url) -> String {
       const fresh = list.filter(t => !known.has(t.id));
       seen = ids.concat(seen.filter(id => !ids.includes(id))).slice(0, 2000);
       localStorage.setItem(KEY, JSON.stringify(seen));
-      if (fresh.length && window.__TAURI_INTERNALS__) {{
-        await window.__TAURI_INTERNALS__.invoke('wire_new', {{
+      if (fresh.length) {{
+        await invoke('wire_new', {{
           tickets: fresh.slice(0, 20).map(t => ({{ number: String(t.number), customer: t.customer ?? null, status: t.status ?? null }}))
         }});
       }}
@@ -204,16 +270,18 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![wire_new])
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in])
         .setup(move |app| {
             let handle = app.handle().clone();
-            let saved = load_workspace(&handle);
-            let target = target_url(saved);
+            let over = override_url();
+            let target = target_url(over.as_ref(), load_workspace(&handle));
             let on_demo = target.host_str() == Some("demo.serviceroad.ca");
+            let notify_on = read_setting(&handle, "notify").as_deref() != Some("off");
             app.manage(Shell {
                 target: target.clone(),
-                notify: AtomicBool::new(true),
-                told_about_tray: AtomicBool::new(false),
+                notify: AtomicBool::new(notify_on),
+                told_about_tray: AtomicBool::new(read_setting(&handle, "told-tray").is_some()),
+                told_signed_out: AtomicBool::new(false),
             });
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
@@ -222,9 +290,14 @@ pub fn run() {
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Service Road")
                 .inner_size(1600.0, 960.0)
-                .min_inner_size(1100.0, 700.0)
+                // Small enough for a 1366x768 laptop, or 1920x1080 at 150%.
+                .min_inner_size(960.0, 600.0)
                 .center()
+                .visible(false)
                 .theme(Some(tauri::Theme::Light))
+                // Keep the Wire watcher's timer running while the window is
+                // closed to the menu bar (macOS 14+; no effect elsewhere).
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .initialization_script(&init_script(&target))
                 .on_navigation({
                     let handle = handle.clone();
@@ -250,6 +323,16 @@ pub fn run() {
 
             let window = builder.build()?;
 
+            // On a screen smaller than the default window, open maximized
+            // instead of hanging off the edges.
+            if let Ok(Some(m)) = window.current_monitor() {
+                let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
+                if area.width < 1640.0 || area.height < 1000.0 {
+                    let _ = window.maximize();
+                }
+            }
+            let _ = window.show();
+
             // Closing the window keeps the app in the tray so Wire
             // notifications keep coming. Quit from the tray menu.
             {
@@ -261,11 +344,17 @@ pub fn run() {
                         let _ = w.hide();
                         let shell = handle.state::<Shell>();
                         if !shell.told_about_tray.swap(true, Ordering::Relaxed) {
+                            write_setting(&handle, "told-tray", "1");
+                            let body = if cfg!(target_os = "macos") {
+                                "New tickets will still notify you. Quit from the Service Road icon in the menu bar."
+                            } else {
+                                "New tickets will still notify you. Quit from the Service Road icon in the taskbar tray."
+                            };
                             let _ = handle
                                 .notification()
                                 .builder()
                                 .title("Service Road is still running")
-                                .body("New tickets will still notify you. Quit from the tray icon.")
+                                .body(body)
                                 .show();
                         }
                     }
@@ -274,9 +363,12 @@ pub fn run() {
 
             // Tray icon and menu.
             let open = MenuItem::with_id(app, "open", "Open Service Road", true, None::<&str>)?;
-            let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, true, None::<&str>)?;
-            let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", true, !on_demo, None::<&str>)?;
-            let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", true, on_demo, None::<&str>)?;
+            let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, notify_on, None::<&str>)?;
+            // With --url or SR_URL set, the address is fixed for this run and
+            // a restart would land on it again, so the switch is greyed out.
+            let can_switch = over.is_none();
+            let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
+            let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Service Road", true, None::<&str>)?;
@@ -290,12 +382,15 @@ pub fn run() {
                 .icon(app.default_window_icon().cloned().expect("app icon missing"))
                 .tooltip("Service Road")
                 .menu(&menu)
-                .show_menu_on_left_click(false)
+                // Mac menu bar icons open their menu on click; on Windows a
+                // left click opens the window and a right click the menu.
+                .show_menu_on_left_click(cfg!(target_os = "macos"))
                 .on_menu_event(move |app, ev| match ev.id().as_ref() {
                     "open" => show_main(app),
                     "notify" => {
                         let on = notify_item.is_checked().unwrap_or(true);
                         app.state::<Shell>().notify.store(on, Ordering::Relaxed);
+                        write_setting(app, "notify", if on { "on" } else { "off" });
                     }
                     "reload" => {
                         if let Some(w) = app.get_webview_window("main") {
@@ -304,8 +399,14 @@ pub fn run() {
                         show_main(app);
                     }
                     "browser" => {
-                        let url = app.state::<Shell>().target.to_string();
-                        let _ = app.opener().open_url(url, None::<&str>);
+                        // The page they're on, if it's a Service Road page;
+                        // otherwise the workspace's front door.
+                        let url = app
+                            .get_webview_window("main")
+                            .and_then(|w| w.url().ok())
+                            .filter(|u| matches!(u.scheme(), "http" | "https") && stays_in_app(u) && u.host_str() != Some("tauri.localhost"))
+                            .unwrap_or_else(|| app.state::<Shell>().target.clone());
+                        let _ = app.opener().open_url(url.as_str(), None::<&str>);
                     }
                     "ws-live" => switch_workspace(app, Workspace::Live),
                     "ws-demo" => switch_workspace(app, Workspace::Demo),
@@ -313,6 +414,9 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, ev| {
+                    if cfg!(target_os = "macos") {
+                        return;
+                    }
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
                         show_main(tray.app_handle());
                     }
@@ -321,6 +425,15 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Service Road");
+        .build(tauri::generate_context!())
+        .expect("error while starting Service Road")
+        .run(|app, ev| {
+            // Mac: clicking the Dock icon after closing the window brings it
+            // back (the app keeps running so notifications keep coming).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = ev {
+                show_main(app);
+            }
+            let _ = (app, ev);
+        });
 }

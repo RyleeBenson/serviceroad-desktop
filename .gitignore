@@ -6,3 +6,4 @@ dist-installers/
 .DS_Store
 *.key
 .env*
+crates/*/target/

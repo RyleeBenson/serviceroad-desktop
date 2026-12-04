@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wire-signed-in"
+description = "Enables the wire_signed_in command without any pre-configured scope."
+commands.allow = ["wire_signed_in"]
+
+[[permission]]
+identifier = "deny-wire-signed-in"
+description = "Denies the wire_signed_in command without any pre-configured scope."
+commands.deny = ["wire_signed_in"]

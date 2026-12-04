@@ -9,6 +9,8 @@ OUT="${1:-../serviceroad-desktop-public}"
 if [ -n "$(git status --porcelain)" ]; then echo "Commit first: the export is taken from HEAD."; exit 1; fi
 rm -rf "$OUT" && mkdir -p "$OUT"
 git archive HEAD | tar -x -C "$OUT"
+# Internal-only paths stay out of the public tree.
+rm -rf "$OUT/CLAUDE.md" "$OUT/PROJECT.md" "$OUT/docs" "$OUT/crates"
 
 # Scrub check: no secrets, keys or personal addresses may leave.
 if grep -rIlE --exclude=export-public.sh -- '-----BEGIN [A-Z ]*PRIVATE KEY|AccountKey=|sv=20[0-9]{2}-|@gmail\.com|\.dev\.vars|kv-solutions|sr-solutions-pg' "$OUT"; then

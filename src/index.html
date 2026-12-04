@@ -21,6 +21,7 @@
   button { margin-top: 18px; font: inherit; font-weight: 600; color: var(--card); background: var(--ink); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   [hidden] { display: none !important; }
+  .small { font-size: 13px; margin-top: 8px; }
   code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
 </style>
 </head>
@@ -32,28 +33,54 @@
       <div class="bar" aria-hidden="true"><i></i></div>
     </div>
     <div id="offline" hidden>
-      <p>Can't reach <code id="host2">Ops</code>. Check this computer's internet connection, then try again.</p>
+      <p id="why">Can't reach <code id="host2">Ops</code>. Check this computer's internet connection, then try again.</p>
+      <p class="small">Trying again on its own every 20 seconds.</p>
       <button id="retry" type="button">Try again</button>
     </div>
   </main>
 <script>
   const target = (window.__SR_DESKTOP__ && window.__SR_DESKTOP__.target) || 'https://solutions.serviceroad.ca';
-  if (navigator.userAgent.includes('Windows')) document.body.classList.add('mica');
+  // Mica only exists on Windows 11. Windows 10 reports the same user agent, so
+  // ask for the platform version: 13 and up is Windows 11. Elsewhere the page
+  // stays opaque, so a Windows 10 PC never shows a see-through window.
+  if (navigator.userAgentData && navigator.userAgentData.platform === 'Windows') {
+    navigator.userAgentData.getHighEntropyValues(['platformVersion']).then(v => {
+      if (parseInt(v.platformVersion, 10) >= 13) document.body.classList.add('mica');
+    }).catch(() => {});
+  }
   const host = new URL(target).host;
   document.getElementById('host').textContent = host;
   document.getElementById('host2').textContent = host;
 
+  const TIMEOUT_MS = 15000;  // a captive or very slow network shouldn't spin forever
+  const RETRY_MS = 20000;    // a PC that boots before its network comes up recovers on its own
+  let retryTimer = null;
+  let busy = false;
+
   async function go() {
+    if (busy) return;
+    busy = true;
+    clearTimeout(retryTimer);
     document.getElementById('loading').hidden = false;
     document.getElementById('offline').hidden = true;
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
       // Opaque request: just confirms the server answers before we leave this screen.
-      await fetch(target, { mode: 'no-cors', cache: 'no-store' });
+      await fetch(target, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
       location.replace(target);
-    } catch {
+    } catch (e) {
+      const slow = e && e.name === 'AbortError';
+      document.getElementById('why').innerHTML = slow
+        ? `<code>${host}</code> is taking too long to answer. The connection may be slow or blocked.`
+        : `Can't reach <code>${host}</code>. Check this computer's internet connection, then try again.`;
       document.getElementById('loading').hidden = true;
       document.getElementById('offline').hidden = false;
       document.getElementById('retry').focus();
+      retryTimer = setTimeout(go, RETRY_MS);
+    } finally {
+      clearTimeout(t);
+      busy = false;
     }
   }
   document.getElementById('retry').addEventListener('click', go);
