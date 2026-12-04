@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local-first-run",
+  "description": "Lets the app's own loading screen (a local page, never the Ops site) save the first-run choice between the company workspace and the Northbound demo. Nothing else.",
+  "windows": ["main"],
+  "permissions": ["allow-choose-workspace"]
+}

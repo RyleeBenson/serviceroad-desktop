@@ -5,12 +5,14 @@ The Service Road dispatcher command center as a desktop app for Windows 11 and m
 - **Native window.** On Windows it uses the standard Windows 11 title bar, so Snap Layouts and the caption buttons work as normal, with a Mica backdrop behind it. The window uses the light theme.
 - **Tray icon.** Closing the window keeps the app running in the tray (the menu bar on a Mac), so notifications keep coming. The tray menu has Open, Notify me about new tickets (on/off, remembered), the workspace switch, Reload, Open in browser (the page you're on), and Quit. On Windows a left click opens the window and a right click opens the menu; on a Mac a click opens the menu, and clicking the Dock icon brings the window back.
 - **New-ticket notifications (the Wire).** While you are signed in, the page checks `/api/ops/tickets` every 30 seconds. When a ticket appears that this computer hasn't seen before, you get a Windows toast (or a macOS notification). The first check after install only records the existing tickets, so you don't get a burst of old ones. The check keeps running while the window is closed to the tray (a Web Lock on Windows, background throttling turned off on macOS 14 and later). If your session runs out, you get one notification saying alerts are paused until you sign in again.
+- **First run asks where to start.** A fresh install shows two choices: **Sign in to my company** or **Look around the demo first**, and says where the switch lives later. If you reach your company's workspace from inside the demo (a sign-in link, say), the app remembers it and opens there next time.
+- **Right-click** works in text fields (cut, copy, paste) and on selected text (copy). Elsewhere the browser's own menu (Back, Save as, Print) is turned off.
 - **One running copy.** Starting the app again brings the existing window to the front.
 - **Links to other sites** open in your default browser. Only Service Road hosts and localhost stay inside the app.
 - **Loading screen.** A light screen shows while Ops loads. If the server can't be reached, or takes more than 15 seconds, an offline screen with a Try again button appears, and it also retries on its own every 20 seconds and as soon as the network comes back.
 - **Small screens.** On a screen smaller than the default window (a 1366x768 laptop, or 1080p at 150%), the window opens maximized.
 
-Security: the Ops pages can call exactly three desktop commands, all from the Wire watcher: `wire_new` and `wire_signed_out` only show a notification, and `wire_signed_in` only clears a flag. Pages have no file system, shell or other native access. This is set in [`src-tauri/capabilities/ops-remote.json`](src-tauri/capabilities/ops-remote.json) and [`src-tauri/build.rs`](src-tauri/build.rs).
+Security: the Ops pages can call exactly three desktop commands, all from the Wire watcher: `wire_new` and `wire_signed_out` only show a notification, and `wire_signed_in` only clears a flag. Pages have no file system, shell or other native access. The app's own loading screen (a local page, not the Ops site) can also call `choose_workspace`, which saves the first-run choice. This is set in [`src-tauri/capabilities/`](src-tauri/capabilities/) and [`src-tauri/build.rs`](src-tauri/build.rs).
 
 ## Point it at a different server
 
@@ -25,15 +27,11 @@ An address that isn't http(s) is ignored and the app opens the saved workspace i
 These tools are all free and open source.
 
 ```bash
-brew install rustup llvm
+brew install rustup
 ```
 
 ```bash
-rustup default stable && rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin
-```
-
-```bash
-cargo install --locked cargo-xwin
+rustup default stable && rustup target add x86_64-apple-darwin aarch64-apple-darwin
 ```
 
 ```bash
@@ -42,17 +40,7 @@ npm install
 
 Homebrew's `rustup` lives at `/opt/homebrew/opt/rustup/bin`; put it and `~/.cargo/bin` on your PATH.
 
-**NSIS runs in Docker.** Homebrew's `makensis` 3.13 crashes with `std::bad_alloc` on macOS 27, even on a ten-line script and even when built from source. `npm run build:win` puts [`scripts/makensis-docker/makensis`](scripts/makensis-docker/makensis) first on PATH. That wrapper runs Debian's NSIS 3.11 in a container with the same paths mounted. Docker Desktop must be running. The first build creates a small local image called `sr-makensis`.
-
 ## Build
-
-Windows installer, cross-compiled on the Mac. Tauri documents this route and marks it experimental. The first build downloads the Windows SDK into `XWIN_CACHE_DIR`.
-
-```bash
-XWIN_CACHE_DIR="$HOME/Library/Caches/cargo-xwin" npm run build:win
-```
-
-Output: `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Service Road_<version>_x64-setup.exe` (about 1.7 MB). The app inside links only Windows system DLLs, with the C runtime built in, so no Visual C++ redistributable is needed.
 
 macOS disk image, as one universal build for Apple silicon and Intel Macs:
 
@@ -60,17 +48,29 @@ macOS disk image, as one universal build for Apple silicon and Intel Macs:
 npm run build:mac
 ```
 
-Output: `src-tauri/target/universal-apple-darwin/release/bundle/dmg/Service Road_<version>_universal.dmg`
+Output: `src-tauri/target/universal-apple-darwin/release/bundle/dmg/Service Road_<version>_universal.dmg`. The build runs at low priority on half the cores, and a second build refuses to start while one is running.
+
+Windows installers are built on Windows, not cross-compiled on the Mac. On a Windows machine with the Visual Studio C++ Build Tools, Rust and Node installed:
+
+```bash
+npm ci
+```
+
+```bash
+npx tauri build --bundles nsis,msi
+```
+
+Output: `src-tauri/target/release/bundle/nsis/Service Road_<version>_x64-setup.exe` and `src-tauri/target/release/bundle/msi/Service Road_<version>_x64_en-US.msi`. Tauri downloads NSIS and WiX itself. The app inside links only Windows system DLLs, with the C runtime built in, so no Visual C++ redistributable is needed.
 
 ## Install
 
 **Windows 11.** Run `Service Road_<version>_x64-setup.exe`. It installs for the current user, so no admin prompt appears. It adds a Start menu entry under **Service Road** and an uninstaller in Settings > Apps. WebView2 is already part of Windows 11; if a PC is missing it, the installer downloads it silently.
 
-The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Signing it requires a code-signing certificate, which is a paid purchase and has not been made.
+The installer is not code-signed yet, so Windows SmartScreen shows a blue box, "Windows protected your PC", with only a **Don't run** button. Click the small **More info** link under the message; a **Run anyway** button appears. Click it. Your browser may also warn that the file "isn't commonly downloaded": choose **Keep** (in Edge, open the **...** menu next to the download first). Signing it requires a code-signing certificate, which is a paid purchase and has not been made.
 
 **macOS.** Open the .dmg and drag Service Road to Applications. The app isn't notarized by Apple yet; that needs an active Apple Developer Program membership, and enrollment is pending. Until then, macOS says it "could not verify Service Road is free of malware". Click **Done**, open **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to Service Road, then confirm. You only do this once. On macOS 15 and later, right-click > Open no longer gets past this warning.
 
-**Northbound demo or your workspace.** The tray icon (menu bar on a Mac) lets you switch between **My workspace** (solutions.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
+**Northbound demo or your workspace.** The first time it opens, the app asks which one you want. After that, the tray icon (bottom right next to the clock on Windows, possibly under the ^ arrow; the menu bar at the top right on a Mac) lets you switch between **My workspace** (solutions.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
 
 ## Download
 
@@ -89,7 +89,7 @@ The Mac can build the Windows installer but cannot run it. On a Windows 11 PC, c
 
 ## MSI
 
-A `.msi` can only be built on Windows, because WiX only runs on Windows. On a Windows PC with Rust and Node installed, run `npx tauri build --bundles msi`. The NSIS `setup.exe` built on the Mac covers normal installs. An MSI is useful mainly for IT deployment through Intune or Group Policy.
+The `.msi` is built alongside the setup.exe (see Build). The setup.exe covers normal installs; the MSI is useful mainly for IT deployment through Intune or Group Policy.
 
 ## Layout
 

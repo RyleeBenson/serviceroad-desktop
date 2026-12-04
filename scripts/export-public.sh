@@ -10,7 +10,9 @@ if [ -n "$(git status --porcelain)" ]; then echo "Commit first: the export is ta
 rm -rf "$OUT" && mkdir -p "$OUT"
 git archive HEAD | tar -x -C "$OUT"
 # Internal-only paths stay out of the public tree.
-rm -rf "$OUT/CLAUDE.md" "$OUT/PROJECT.md" "$OUT/docs" "$OUT/crates"
+rm -rf "$OUT/CLAUDE.md" "$OUT/PROJECT.md" "$OUT/docs" "$OUT/crates" "$OUT/scripts/azure-win" "$OUT/scripts/build-win-azure.sh" "$OUT/scripts/publish-public.sh"
+# The Azure build script stays private, so the public build:win builds natively (on Windows).
+node -e 'const f=process.argv[1],p=require(f);p.scripts["build:win"]="tauri build --bundles nsis,msi";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$OUT/package.json"
 
 # Scrub check: no secrets, keys or personal addresses may leave.
 if grep -rIlE --exclude=export-public.sh -- '-----BEGIN [A-Z ]*PRIVATE KEY|AccountKey=|sv=20[0-9]{2}-|@gmail\.com|\.dev\.vars|kv-solutions|sr-solutions-pg' "$OUT"; then

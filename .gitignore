@@ -1,7 +1,6 @@
 node_modules/
 src-tauri/target/
 src-tauri/gen/
-.xwin-cache/
 dist-installers/
 .DS_Store
 *.key

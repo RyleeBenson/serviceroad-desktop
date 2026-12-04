@@ -22,6 +22,10 @@ const LIVE_URL: &str = "https://solutions.serviceroad.ca";
 /// Northbound Field Services: the made-up demo company with sample data.
 const DEMO_URL: &str = "https://demo.serviceroad.ca/try";
 
+/// Hosts that run the Ops app itself: the Wire watcher runs on these (and on
+/// a `--url` override), whichever one the window is on.
+const OPS_HOSTS: &[&str] = &["solutions.serviceroad.ca", "demo.serviceroad.ca"];
+
 /// Hosts that stay inside the app window. Everything else opens in the
 /// default browser.
 const APP_HOSTS: &[&str] = &[
@@ -31,6 +35,13 @@ const APP_HOSTS: &[&str] = &[
     "127.0.0.1",
     "tauri.localhost",
 ];
+
+/// The two workspace ticks in the tray menu, kept so they can follow a
+/// workspace change that happens inside the window.
+struct WorkspaceTicks {
+    live: CheckMenuItem<tauri::Wry>,
+    demo: CheckMenuItem<tauri::Wry>,
+}
 
 struct Shell {
     target: Url,
@@ -198,6 +209,25 @@ fn wire_signed_in(app: AppHandle) {
     app.state::<Shell>().told_signed_out.store(false, Ordering::Relaxed);
 }
 
+/// Called once, by the first-run choice on the local loading screen (only
+/// that page may call it: capabilities/local-first-run.json). Saves the
+/// choice and restarts onto it, the same path as the tray switch.
+#[tauri::command]
+fn choose_workspace(app: AppHandle, workspace: String) {
+    match workspace.as_str() {
+        "live" => switch_workspace(&app, Workspace::Live),
+        "demo" => switch_workspace(&app, Workspace::Demo),
+        _ => {}
+    }
+}
+
+/// True for a page on the live workspace. Reaching it from the demo (a sign-in
+/// link, say) makes it the saved workspace, so the next start opens the
+/// company instead of dropping back into the demo.
+fn is_live_page(u: &Url) -> bool {
+    u.scheme() == "https" && u.host_str() == Some("solutions.serviceroad.ca")
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -209,15 +239,28 @@ fn show_main(app: &AppHandle) {
 /// Script injected into every page the window loads, before the page's own
 /// scripts. On the local loading screen it hands over the target address; on
 /// the Ops site it watches the ticket list and reports new tickets.
-fn init_script(target: &Url) -> String {
+fn init_script(target: &Url, first_run: bool) -> String {
     let target_json = serde_json::to_string(target.as_str()).unwrap();
+    let ops_hosts_json = serde_json::to_string(OPS_HOSTS).unwrap();
     format!(
         r#"(() => {{
   if (window.top !== window) return;
   const TARGET = {target_json};
-  window.__SR_DESKTOP__ = {{ target: TARGET }};
+  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run} }};
+  // Right-click: the browser's own menu (Back, Save as, Print) has no place in
+  // the app. Keep it where it's useful: in text fields and on selected text,
+  // for cut, copy and paste.
+  window.addEventListener('contextmenu', e => {{
+    const el = e.target instanceof Element ? e.target : null;
+    const editable = el && el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+    const selected = String(window.getSelection && window.getSelection() || '').trim() !== '';
+    if (!editable && !selected) e.preventDefault();
+  }});
   if (location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') return;
-  if (location.origin !== new URL(TARGET).origin) return;
+  // The Wire watcher runs on the Ops app wherever the window is: the start
+  // address, or the other workspace reached from inside the app.
+  const OPS_HOSTS = {ops_hosts_json};
+  if (location.origin !== new URL(TARGET).origin && !(location.protocol === 'https:' && OPS_HOSTS.includes(location.hostname))) return;
 
   const KEY = 'sr-desktop:wire-seen';
   const EVERY_MS = 30000;
@@ -270,11 +313,16 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in])
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, choose_workspace])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
-            let target = target_url(over.as_ref(), load_workspace(&handle));
+            let saved = load_workspace(&handle);
+            let target = target_url(over.as_ref(), saved);
+            // No saved workspace and no override: a fresh install. The loading
+            // screen asks where to start instead of opening the demo unasked.
+            let first_run = over.is_none() && saved.is_none();
+            let can_switch = over.is_none();
             let on_demo = target.host_str() == Some("demo.serviceroad.ca");
             let notify_on = read_setting(&handle, "notify").as_deref() != Some("off");
             app.manage(Shell {
@@ -298,10 +346,17 @@ pub fn run() {
                 // Keep the Wire watcher's timer running while the window is
                 // closed to the menu bar (macOS 14+; no effect elsewhere).
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-                .initialization_script(&init_script(&target))
+                .initialization_script(init_script(&target, first_run))
                 .on_navigation({
                     let handle = handle.clone();
                     move |u| {
+                        if can_switch && is_live_page(u) && load_workspace(&handle) != Some(Workspace::Live) {
+                            write_setting(&handle, "workspace", "live");
+                            if let Some(t) = handle.try_state::<WorkspaceTicks>() {
+                                let _ = t.live.set_checked(true);
+                                let _ = t.demo.set_checked(false);
+                            }
+                        }
                         if stays_in_app(u) {
                             true
                         } else {
@@ -366,7 +421,6 @@ pub fn run() {
             let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, notify_on, None::<&str>)?;
             // With --url or SR_URL set, the address is fixed for this run and
             // a restart would land on it again, so the switch is greyed out.
-            let can_switch = over.is_none();
             let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
             let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
@@ -376,6 +430,7 @@ pub fn run() {
             let sep2 = PredefinedMenuItem::separator(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &reload, &browser, &sep3, &quit])?;
+            app.manage(WorkspaceTicks { live: ws_live.clone(), demo: ws_demo.clone() });
 
             let notify_item = notify.clone();
             TrayIconBuilder::with_id("main")
@@ -436,4 +491,33 @@ pub fn run() {
             }
             let _ = (app, ev);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_page_is_only_the_live_host_over_https() {
+        assert!(is_live_page(&Url::parse("https://solutions.serviceroad.ca/login").unwrap()));
+        assert!(!is_live_page(&Url::parse("http://solutions.serviceroad.ca/").unwrap()));
+        assert!(!is_live_page(&Url::parse("https://demo.serviceroad.ca/try").unwrap()));
+        assert!(!is_live_page(&Url::parse("https://solutions.serviceroad.ca.evil.com/").unwrap()));
+    }
+
+    #[test]
+    fn override_wins_then_saved_then_demo() {
+        let o = Url::parse("http://localhost:8792/").unwrap();
+        assert_eq!(target_url(Some(&o), Some(Workspace::Live)), o);
+        assert_eq!(target_url(None, Some(Workspace::Live)).as_str(), "https://solutions.serviceroad.ca/");
+        assert_eq!(target_url(None, None).as_str(), DEMO_URL);
+    }
+
+    #[test]
+    fn init_script_carries_first_run_and_ops_hosts() {
+        let s = init_script(&Url::parse(DEMO_URL).unwrap(), true);
+        assert!(s.contains("firstRun: true"));
+        assert!(s.contains("\"solutions.serviceroad.ca\""));
+        assert!(init_script(&Url::parse(LIVE_URL).unwrap(), false).contains("firstRun: false"));
+    }
 }

@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Service Road</title>
 <style>
-  :root { --paper: #F7F4EE; --card: #FFFFFF; --ink: #16140F; --muted: #6B665C; --gold: #C9A86A; --deep: #8C6A35; --line: #E6E0D4; }
+  /* Brand Paper tokens (31-brand/tokens/sr-tokens.css): light, to match the Ops app that loads next. */
+  :root { --paper: #F4F1EA; --card: #FFFFFF; --ink: #111111; --muted: #52525B; --gold: #9E551E; --deep: #9E551E; --line: #E8E3D9; }
   html, body { margin: 0; height: 100%; }
   /* Transparent on Windows so the Mica backdrop shows while the Ops app loads. */
   body { background: var(--paper); color: var(--ink); font: 400 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; display: grid; place-items: center; }
   body.mica { background: transparent; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; width: min(420px, 86vw); box-shadow: 0 1px 2px rgba(22,20,15,.06); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; width: min(420px, 86vw); box-shadow: 0 1px 2px rgba(17,17,17,.06); }
   .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .01em; }
   .rule { width: 28px; height: 3px; background: var(--gold); border-radius: 2px; }
   p { margin: 14px 0 0; color: var(--muted); }
@@ -22,12 +23,23 @@
   button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   [hidden] { display: none !important; }
   .small { font-size: 13px; margin-top: 8px; }
+  .choice h1 { margin: 16px 0 0; font-size: 20px; font-weight: 600; }
+  .choice .opt { display: block; width: 100%; text-align: left; margin-top: 12px; padding: 12px 16px; }
+  .choice .opt span { display: block; font-weight: 400; font-size: 13px; opacity: .8; margin-top: 2px; }
+  .choice .opt.alt { color: var(--ink); background: var(--card); border: 1px solid var(--line); }
+  .choice .opt.alt:hover { border-color: var(--muted); }
   code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
 </style>
 </head>
 <body>
   <main class="card" aria-live="polite">
     <div class="mark"><span class="rule" aria-hidden="true"></span>Service Road</div>
+    <div id="choice" class="choice" hidden>
+      <h1>Where do you want to start?</h1>
+      <button class="opt" id="pick-live" type="button">Sign in to my company<span>Your own Service Road workspace. Sign in with your work email.</span></button>
+      <button class="opt alt" id="pick-demo" type="button">Look around the demo first<span>Northbound Field Services, a made-up company with sample data. Read-only.</span></button>
+      <p class="small" id="where"></p>
+    </div>
     <div id="loading">
       <p>Connecting to <code id="host">Ops</code></p>
       <div class="bar" aria-hidden="true"><i></i></div>
@@ -84,8 +96,30 @@
     }
   }
   document.getElementById('retry').addEventListener('click', go);
-  window.addEventListener('online', go);
-  go();
+
+  // Fresh install: ask where to start instead of opening the demo unasked.
+  // The choice is saved and the app restarts onto it (same path as the tray
+  // switch), so this screen shows once.
+  const firstRun = !!(window.__SR_DESKTOP__ && window.__SR_DESKTOP__.firstRun);
+  const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+  if (firstRun && invoke) {
+    const mac = /Mac/.test(navigator.platform || navigator.userAgent);
+    document.getElementById('where').textContent = mac
+      ? 'You can switch later from the Service Road icon in the menu bar, at the top right of your screen.'
+      : 'You can switch later from the Service Road icon in the taskbar corner, next to the clock. If you don\'t see it, click the ^ arrow there.';
+    document.getElementById('loading').hidden = true;
+    document.getElementById('choice').hidden = false;
+    const pick = ws => {
+      document.querySelectorAll('.opt').forEach(b => { b.disabled = true; });
+      invoke('choose_workspace', { workspace: ws }).catch(() => { document.getElementById('choice').hidden = true; go(); });
+    };
+    document.getElementById('pick-live').addEventListener('click', () => pick('live'));
+    document.getElementById('pick-demo').addEventListener('click', () => pick('demo'));
+    document.getElementById('pick-live').focus();
+  } else {
+    window.addEventListener('online', go);
+    go();
+  }
 </script>
 </body>
 </html>

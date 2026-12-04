@@ -1,13 +1,13 @@
 {
   "name": "serviceroad-desktop",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Service Road dispatcher command center for Windows and macOS (Tauri 2 shell around the Ops app).",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "build:mac": "tauri build --target universal-apple-darwin --bundles dmg",
-    "build:win": "PATH=\"$PWD/scripts/makensis-docker:/opt/homebrew/opt/llvm/bin:$PATH\" tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc",
+    "build:mac": "bash scripts/build-mac.sh",
+    "build:win": "tauri build --bundles nsis,msi",
     "icons": "tauri icon assets/icon-source.png"
   },
   "devDependencies": {
