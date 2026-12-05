@@ -20,6 +20,9 @@ use url::Url;
 
 #[cfg(target_os = "macos")]
 mod mac_dialogs;
+mod maps;
+
+use maps::MapsApp;
 
 const LIVE_URL: &str = "https://solutions.serviceroad.ca";
 /// Northbound Field Services: the made-up demo company with sample data.
@@ -53,6 +56,59 @@ struct Shell {
     /// Set while the Wire watcher has told this person they were signed out,
     /// so the alert shows once per signed-out spell, not every 30 seconds.
     told_signed_out: AtomicBool,
+    /// Map links open in Apple Maps (true) or Google Maps (false); tray menu.
+    apple_maps: AtomicBool,
+}
+
+static VIEWERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A plain window for a Service Road page a link asked to open separately.
+/// It shares the main window's session (WebKit/WebView2 hand over the same
+/// configuration through `features`), has no access to the shell's commands
+/// (capabilities name only "main"), and sends other sites out like the main
+/// window does.
+fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
+    let n = VIEWERS.fetch_add(1, Ordering::Relaxed);
+    let nav = app.clone();
+    WebviewWindowBuilder::new(app, format!("view-{n}"), WebviewUrl::External("about:blank".parse().expect("about:blank")))
+        .window_features(features)
+        .title("Service Road")
+        .inner_size(1100.0, 800.0)
+        .min_inner_size(480.0, 360.0)
+        .on_document_title_changed(|w, title| {
+            let _ = w.set_title(if title.trim().is_empty() { "Service Road" } else { &title });
+        })
+        .on_navigation(move |u| {
+            if stays_in_app(u) {
+                true
+            } else {
+                open_outside(&nav, u);
+                false
+            }
+        })
+        .build()
+}
+
+/// Opens a link that leaves the app. Map links go to the maps app picked in
+/// the tray menu; everything else to the default browser.
+fn open_outside(app: &AppHandle, u: &Url) {
+    let apple = app.try_state::<Shell>().is_some_and(|s| s.apple_maps.load(Ordering::Relaxed));
+    if apple {
+        let target = if maps::is_apple_maps(u) { Some(u.clone()) } else { maps::google_to_apple(u) };
+        if let Some(a) = target {
+            // On a Mac, straight into the Maps app; elsewhere Apple Maps on the web.
+            let with = if cfg!(target_os = "macos") { Some("Maps") } else { None };
+            match app.opener().open_url(a.as_str(), with) {
+                Ok(()) => return,
+                Err(e) => eprintln!("Could not open {a} in Apple Maps ({e}); opening the original link"),
+            }
+        } else if maps::is_google_maps(u) {
+            eprintln!("Map link not understood, opening it in the browser as is: {u}");
+        }
+    }
+    if let Err(e) = app.opener().open_url(u.as_str(), None::<&str>) {
+        eprintln!("Could not open {u}: {e}");
+    }
 }
 
 /// An address given with `--url` or `SR_URL`, if any. A value that is not an
@@ -104,7 +160,7 @@ impl Workspace {
 }
 
 /// Small settings, one file each in the app's config folder:
-/// `workspace` (demo/live), `notify` (on/off), `told-tray` (present once the
+/// `workspace` (demo/live), `notify` (on/off), `maps` (apple/google), `told-tray` (present once the
 /// "still running" notice has been shown).
 fn setting_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join(name))
@@ -267,6 +323,8 @@ fn init_script(target: &Url, first_run: bool) -> String {
 
   const KEY = 'sr-desktop:wire-seen';
   const EVERY_MS = 30000;
+  const RECENT_MS = 15 * 60 * 1000; // created in the last 15 minutes
+  const BULK = 25;                  // more new at once than this is an import
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke(cmd, args) : Promise.resolve();
   // Hold a Web Lock for the life of the page. Chromium (WebView2) does not
   // freeze or discard a page that holds one, so the 30-second check keeps
@@ -293,9 +351,22 @@ fn init_script(target: &Url, first_run: bool) -> String {
       const ids = list.map(t => t.id);
       if (!Array.isArray(seen)) {{ seen = ids; localStorage.setItem(KEY, JSON.stringify(ids)); return; }}
       const known = new Set(seen);
-      const fresh = list.filter(t => !known.has(t.id));
+      const unseen = list.filter(t => !known.has(t.id));
       seen = ids.concat(seen.filter(id => !ids.includes(id))).slice(0, 2000);
       localStorage.setItem(KEY, JSON.stringify(seen));
+      // Only real tickets written just now. Sample data (sample=1), tickets
+      // created a while ago (an import, a sample reload with past dates) and
+      // a big batch at once (a bulk load) are marked seen without a banner.
+      const now = Date.now();
+      // work_date is a plain day (YYYY-MM-DD); a ticket for work more than two
+      // days back is paperwork catching up, not news from the field.
+      const oldest = new Date(now - 2 * 86400000).toISOString().slice(0, 10);
+      const recent = t => {{
+        if (t.work_date && String(t.work_date).slice(0, 10) < oldest) return false;
+        const when = Date.parse(t.created_at || t.updated_at || '');
+        return Number.isNaN(when) || now - when < RECENT_MS;
+      }};
+      const fresh = unseen.length > BULK ? [] : unseen.filter(t => !Number(t.sample) && recent(t));
       if (fresh.length) {{
         await invoke('wire_new', {{
           tickets: fresh.slice(0, 20).map(t => ({{ number: String(t.number), customer: t.customer ?? null, status: t.status ?? null }}))
@@ -315,7 +386,12 @@ pub fn run() {
             show_main(app);
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
+        // The opener plugin's own page script catches target="_blank" link
+        // clicks and asks for `plugin:opener|open_url`, which the Ops pages are
+        // not allowed to call, so every such link (Directions, Satellite,
+        // cameras, photos) silently did nothing through 0.1.5. Off: WebKit
+        // and WebView2 hand those links to `on_new_window` below instead.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, choose_workspace])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -328,11 +404,13 @@ pub fn run() {
             let can_switch = over.is_none();
             let on_demo = target.host_str() == Some("demo.serviceroad.ca");
             let notify_on = read_setting(&handle, "notify").as_deref() != Some("off");
+            let maps_app = MapsApp::from_setting(read_setting(&handle, "maps").as_deref());
             app.manage(Shell {
                 target: target.clone(),
                 notify: AtomicBool::new(notify_on),
                 told_about_tray: AtomicBool::new(read_setting(&handle, "told-tray").is_some()),
                 told_signed_out: AtomicBool::new(false),
+                apple_maps: AtomicBool::new(maps_app == MapsApp::Apple),
             });
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
@@ -363,9 +441,36 @@ pub fn run() {
                         if stays_in_app(u) {
                             true
                         } else {
-                            let _ = handle.opener().open_url(u.as_str(), None::<&str>);
+                            open_outside(&handle, u);
                             false
                         }
+                    }
+                })
+                // Links that ask for a new window (target="_blank",
+                // window.open): a Service Road page (a photo in a Team post,
+                // a printable ticket) opens in its own viewer window signed in
+                // as the same person, so the page underneath is kept (the app
+                // has no Back button). Anything else leaves the app the same
+                // way as above. Never a click that does nothing.
+                .on_new_window({
+                    let handle = handle.clone();
+                    move |u, features| {
+                        if matches!(u.scheme(), "http" | "https") && stays_in_app(&u) {
+                            match open_viewer(&handle, features) {
+                                Ok(window) => return tauri::webview::NewWindowResponse::Create { window },
+                                Err(e) => {
+                                    eprintln!("Could not open a viewer window for {u} ({e}); opening it here");
+                                    if let Some(w) = handle.get_webview_window("main") {
+                                        let _ = w.navigate(u);
+                                    }
+                                }
+                            }
+                        } else if matches!(u.scheme(), "http" | "https" | "mailto" | "tel") {
+                            open_outside(&handle, &u);
+                        } else {
+                            eprintln!("Ignoring a new-window request for {u}");
+                        }
+                        tauri::webview::NewWindowResponse::Deny
                     }
                 });
 
@@ -431,13 +536,24 @@ pub fn run() {
             // a restart would land on it again, so the switch is greyed out.
             let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
             let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
+            let apple_label = if cfg!(target_os = "macos") { "Open maps in Apple Maps" } else { "Open maps in Apple Maps (web)" };
+            let maps_apple = CheckMenuItem::with_id(app, "maps-apple", apple_label, true, maps_app == MapsApp::Apple, None::<&str>)?;
+            let maps_google = CheckMenuItem::with_id(app, "maps-google", "Open maps in Google Maps", true, maps_app == MapsApp::Google, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Service Road", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &reload, &browser, &sep3, &quit])?;
+            let sep4 = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &sep3, &quit])?;
+            let (ma, mg) = (maps_apple.clone(), maps_google.clone());
+            let pick_maps = move |app: &AppHandle, m: MapsApp| {
+                let _ = ma.set_checked(m == MapsApp::Apple);
+                let _ = mg.set_checked(m == MapsApp::Google);
+                app.state::<Shell>().apple_maps.store(m == MapsApp::Apple, Ordering::Relaxed);
+                write_setting(app, "maps", m.setting());
+            };
             app.manage(WorkspaceTicks { live: ws_live.clone(), demo: ws_demo.clone() });
 
             let notify_item = notify.clone();
@@ -471,6 +587,8 @@ pub fn run() {
                             .unwrap_or_else(|| app.state::<Shell>().target.clone());
                         let _ = app.opener().open_url(url.as_str(), None::<&str>);
                     }
+                    "maps-apple" => pick_maps(app, MapsApp::Apple),
+                    "maps-google" => pick_maps(app, MapsApp::Google),
                     "ws-live" => switch_workspace(app, Workspace::Live),
                     "ws-demo" => switch_workspace(app, Workspace::Demo),
                     "quit" => app.exit(0),
@@ -527,5 +645,14 @@ mod tests {
         assert!(s.contains("firstRun: true"));
         assert!(s.contains("\"solutions.serviceroad.ca\""));
         assert!(init_script(&Url::parse(LIVE_URL).unwrap(), false).contains("firstRun: false"));
+    }
+
+    #[test]
+    fn wire_watcher_skips_sample_old_and_bulk_tickets() {
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        assert!(s.contains("!Number(t.sample)"));
+        assert!(s.contains("unseen.length > BULK ? []"));
+        assert!(s.contains("t.created_at || t.updated_at"));
+        assert!(s.contains("t.work_date"));
     }
 }

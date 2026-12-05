@@ -1,6 +1,6 @@
 [package]
 name = "serviceroad-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "Service Road dispatcher command center"
 edition = "2021"
 publish = false
