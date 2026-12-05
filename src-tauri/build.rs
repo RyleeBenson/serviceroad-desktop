@@ -4,11 +4,14 @@ fn main() {
     // tickets, and report that the session ran out or came back. Each only
     // shows a notification or clears a flag. The remote page cannot reach the
     // file system, shell or notification APIs directly.
-    // The fourth, choose_workspace, is for the local loading screen's
+    // page_theme (also Ops origin) only switches the title bar light or dark.
+    // choose_workspace is for the local loading screen's
     // first-run choice only (capabilities/local-first-run.json).
+    // update_restart (Ops origin, the update bar) only installs an update the
+    // app already downloaded and checked against the update key.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "choose_workspace"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "update_restart"])),
     )
     .expect("failed to run tauri-build");
 }

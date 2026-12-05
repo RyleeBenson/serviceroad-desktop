@@ -13,6 +13,9 @@ git archive HEAD | tar -x -C "$OUT"
 rm -rf "$OUT/CLAUDE.md" "$OUT/PROJECT.md" "$OUT/docs" "$OUT/crates" "$OUT/scripts/azure-win" "$OUT/scripts/build-win-azure.sh" "$OUT/scripts/publish-public.sh"
 # The Azure build script stays private, so the public build:win builds natively (on Windows).
 node -e 'const f=process.argv[1],p=require(f);p.scripts["build:win"]="tauri build --bundles nsis,msi";require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$OUT/package.json"
+# Public builds have no update signing key, so they make no update files
+# (the official releases still do; a self-built copy still checks them).
+node -e 'const f=process.argv[1],c=require(f);c.bundle.createUpdaterArtifacts=false;require("fs").writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$OUT/src-tauri/tauri.conf.json"
 
 # Scrub check: no secrets, keys or personal addresses may leave.
 if grep -rIlE --exclude=export-public.sh -- '-----BEGIN [A-Z ]*PRIVATE KEY|AccountKey=|sv=20[0-9]{2}-|@gmail\.com|\.dev\.vars|kv-solutions|sr-solutions-pg' "$OUT"; then

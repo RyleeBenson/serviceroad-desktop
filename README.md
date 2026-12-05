@@ -72,9 +72,11 @@ The installer is not code-signed yet, so Windows SmartScreen shows a blue box, "
 
 **Northbound demo or your workspace.** The first time it opens, the app asks which one you want. After that, the tray icon (bottom right next to the clock on Windows, possibly under the ^ arrow; the menu bar at the top right on a Mac) lets you switch between **My workspace** (solutions.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
 
+**Updates.** From 0.1.7 the app updates itself. It checks for a new version when it starts and every 6 hours, downloads it in the background, and checks it against Service Road's update key. When an update is ready, a notification and a small bar in the window offer **Restart now** or **Later**. You can also check any time from **Check for updates…** in the tray or menu bar menu. Copies on 0.1.6 or older need one more download by hand.
+
 ## Download
 
-Installers are published on the public repo's [Releases page](https://github.com/RyleeBenson/serviceroad-desktop/releases). Each release has `Service.Road_<version>_x64-setup.exe` for Windows, `Service.Road_<version>_universal.dmg` for macOS, and `SHA256SUMS.txt`.
+Installers are published on the public repo's [Releases page](https://github.com/RyleeBenson/serviceroad-desktop/releases). Each release has `Service.Road_<version>_x64-setup.exe` for Windows, `Service.Road_<version>_universal.dmg` for macOS, and `SHA256SUMS.txt`. From 0.1.7 it also has the update files the apps read: `latest.json`, `Service.Road_<version>_universal.app.tar.gz` and a `.sig` signature for each update file.
 
 ## What a real Windows PC still needs to confirm
 

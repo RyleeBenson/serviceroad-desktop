@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "ops-remote",
-  "description": "Lets the Service Road Ops pages (and the local loading screen) report new Wire tickets, and a signed-out session, to the desktop shell. Nothing else.",
-  "windows": ["main"],
+  "description": "Lets the Service Road Ops pages (and the local loading screen) report new Wire tickets, and a signed-out session, to the desktop shell, and whether the page is in its Night look (title bar colour). and lets the update bar restart onto an update the app already downloaded and checked. Nothing else.",
+  "windows": [
+    "main"
+  ],
   "remote": {
     "urls": [
       "https://solutions.serviceroad.ca/*",
@@ -11,5 +13,11 @@
       "http://127.0.0.1:*/*"
     ]
   },
-  "permissions": ["allow-wire-new", "allow-wire-signed-out", "allow-wire-signed-in"]
+  "permissions": [
+    "allow-wire-new",
+    "allow-wire-signed-out",
+    "allow-wire-signed-in",
+    "allow-page-theme",
+    "allow-update-restart"
+  ]
 }

@@ -21,6 +21,7 @@ use url::Url;
 #[cfg(target_os = "macos")]
 mod mac_dialogs;
 mod maps;
+mod updates;
 
 use maps::MapsApp;
 
@@ -58,6 +59,8 @@ struct Shell {
     told_signed_out: AtomicBool,
     /// Map links open in Apple Maps (true) or Google Maps (false); tray menu.
     apple_maps: AtomicBool,
+    /// The Ops page's look is Night (dark title bar).
+    night: AtomicBool,
 }
 
 static VIEWERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -75,6 +78,8 @@ fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> 
         .title("Service Road")
         .inner_size(1100.0, 800.0)
         .min_inner_size(480.0, 360.0)
+        .theme(Some(if app.state::<Shell>().night.load(Ordering::Relaxed) { tauri::Theme::Dark } else { tauri::Theme::Light }))
+        .disable_drag_drop_handler()
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(if title.trim().is_empty() { "Service Road" } else { &title });
         })
@@ -268,6 +273,18 @@ fn wire_signed_in(app: AppHandle) {
     app.state::<Shell>().told_signed_out.store(false, Ordering::Relaxed);
 }
 
+/// Called by the Ops page when its look is Paper or Night (`<html
+/// data-theme="night">`), so the window's title bar (and the Mica tint on
+/// Windows) matches the page. Viewer windows opened later use the same look.
+#[tauri::command]
+fn page_theme(app: AppHandle, night: bool) {
+    app.state::<Shell>().night.store(night, Ordering::Relaxed);
+    let theme = Some(if night { tauri::Theme::Dark } else { tauri::Theme::Light });
+    for w in app.webview_windows().values() {
+        let _ = w.set_theme(theme);
+    }
+}
+
 /// Called once, by the first-run choice on the local loading screen (only
 /// that page may call it: capabilities/local-first-run.json). Saves the
 /// choice and restarts onto it, the same path as the tray switch.
@@ -301,11 +318,19 @@ fn show_main(app: &AppHandle) {
 fn init_script(target: &Url, first_run: bool) -> String {
     let target_json = serde_json::to_string(target.as_str()).unwrap();
     let ops_hosts_json = serde_json::to_string(OPS_HOSTS).unwrap();
+    // Mac: the menu bar owns Ctrl+Cmd+S and Cmd+Shift+A and sends
+    // sr:toggle-sidebar / sr:attach; the page still sees the keydown, so it
+    // must not act on those keys too (or it toggles twice).
+    let menu_shortcuts = cfg!(target_os = "macos");
+    let version_json = serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap();
     format!(
         r#"(() => {{
   if (window.top !== window) return;
   const TARGET = {target_json};
-  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run} }};
+  // version and updater: 0.1.7 and later update themselves. A page that sees
+  // __SR_DESKTOP__ without a version is on 0.1.6 or older and can offer the
+  // download instead.
+  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true }};
   // Right-click: the browser's own menu (Back, Save as, Print) has no place in
   // the app. Keep it where it's useful: in text fields and on selected text,
   // for cut, copy and paste.
@@ -321,11 +346,22 @@ fn init_script(target: &Url, first_run: bool) -> String {
   const OPS_HOSTS = {ops_hosts_json};
   if (location.origin !== new URL(TARGET).origin && !(location.protocol === 'https:' && OPS_HOSTS.includes(location.hostname))) return;
 
+  const invoke = (cmd, args) => window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke(cmd, args) : Promise.resolve();
+  // Title bar follows the page's Paper or Night look (Settings > Appearance).
+  {{
+    let last = null;
+    const tell = () => {{
+      const night = document.documentElement.dataset.theme === 'night';
+      if (night !== last) {{ last = night; invoke('page_theme', {{ night }}).catch(() => {{}}); }}
+    }};
+    new MutationObserver(tell).observe(document.documentElement, {{ attributes: true, attributeFilter: ['data-theme'] }});
+    document.addEventListener('DOMContentLoaded', tell);
+  }}
+
   const KEY = 'sr-desktop:wire-seen';
   const EVERY_MS = 30000;
   const RECENT_MS = 15 * 60 * 1000; // created in the last 15 minutes
   const BULK = 25;                  // more new at once than this is an import
-  const invoke = (cmd, args) => window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke(cmd, args) : Promise.resolve();
   // Hold a Web Lock for the life of the page. Chromium (WebView2) does not
   // freeze or discard a page that holds one, so the 30-second check keeps
   // running while the window is closed to the tray. macOS uses Tauri's
@@ -392,7 +428,8 @@ pub fn run() {
         // cameras, photos) silently did nothing through 0.1.5. Off: WebKit
         // and WebView2 hand those links to `on_new_window` below instead.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, choose_workspace])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, updates::update_restart])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
@@ -411,6 +448,7 @@ pub fn run() {
                 told_about_tray: AtomicBool::new(read_setting(&handle, "told-tray").is_some()),
                 told_signed_out: AtomicBool::new(false),
                 apple_maps: AtomicBool::new(maps_app == MapsApp::Apple),
+                night: AtomicBool::new(false),
             });
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
@@ -427,7 +465,19 @@ pub fn run() {
                 // Keep the Wire watcher's timer running while the window is
                 // closed to the menu bar (macOS 14+; no effect elsewhere).
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+                // Let the page get HTML5 drag and drop (reorder dashboard
+                // widgets, drop files from Finder or Explorer onto the
+                // composer). With Tauri's own file-drop handler on, WebView2
+                // never passes drops to the page on Windows. The shell doesn't
+                // use Tauri's drop events.
+                .disable_drag_drop_handler()
                 .initialization_script(init_script(&target, first_run))
+                // A page that loads while an update waits shows the update bar.
+                .on_page_load(|w, p| {
+                    if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
+                        updates::on_page_load(w.as_ref());
+                    }
+                })
                 .on_navigation({
                     let handle = handle.clone();
                     move |u| {
@@ -529,6 +579,49 @@ pub fn run() {
                 });
             }
 
+            // Mac menu bar: the standard menus, plus View > Hide/Show Sidebar
+            // and File > Attach. The shortcut belongs to the menu, so the page
+            // gets an event instead of the key (sr:toggle-sidebar, sr:attach).
+            // Windows has no menu bar; there the page handles the keys itself.
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::menu::{MenuItemKind, Submenu};
+                let bar = Menu::default(app.handle())?;
+                let sidebar = MenuItem::with_id(app, "sidebar", "Hide/Show Sidebar", true, Some("Ctrl+Cmd+S"))?;
+                let attach = MenuItem::with_id(app, "attach", "Attach…", true, Some("Cmd+Shift+A"))?;
+                let sub = |name: &str| -> Option<Submenu<tauri::Wry>> {
+                    bar.items().ok()?.into_iter().find_map(|k| match k {
+                        MenuItemKind::Submenu(s) if s.text().ok().as_deref() == Some(name) => Some(s),
+                        _ => None,
+                    })
+                };
+                if let Some(v) = sub("View") {
+                    v.insert(&sidebar, 0)?;
+                    v.insert(&PredefinedMenuItem::separator(app)?, 1)?;
+                }
+                if let Some(f) = sub("File") {
+                    f.insert(&attach, 0)?;
+                    f.insert(&PredefinedMenuItem::separator(app)?, 1)?;
+                }
+                app.set_menu(bar)?;
+                app.on_menu_event(|app, ev| {
+                    let event = match ev.id().as_ref() {
+                        "sidebar" => "sr:toggle-sidebar",
+                        "attach" => "sr:attach",
+                        _ => return,
+                    };
+                    // The focused window gets it (a viewer window or the main one).
+                    let w = app
+                        .webview_windows()
+                        .into_values()
+                        .find(|w| w.is_focused().unwrap_or(false))
+                        .or_else(|| app.get_webview_window("main"));
+                    if let Some(w) = w {
+                        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('{event}'))"));
+                    }
+                });
+            }
+
             // Tray icon and menu.
             let open = MenuItem::with_id(app, "open", "Open Service Road", true, None::<&str>)?;
             let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, notify_on, None::<&str>)?;
@@ -541,12 +634,14 @@ pub fn run() {
             let maps_google = CheckMenuItem::with_id(app, "maps-google", "Open maps in Google Maps", true, maps_app == MapsApp::Google, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
+            let update = updates::menu_item(app.handle())?;
             let quit = MenuItem::with_id(app, "quit", "Quit Service Road", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let sep4 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &sep3, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &update, &sep3, &quit])?;
+            updates::start(app.handle(), update.clone());
             let (ma, mg) = (maps_apple.clone(), maps_google.clone());
             let pick_maps = move |app: &AppHandle, m: MapsApp| {
                 let _ = ma.set_checked(m == MapsApp::Apple);
@@ -591,6 +686,7 @@ pub fn run() {
                     "maps-google" => pick_maps(app, MapsApp::Google),
                     "ws-live" => switch_workspace(app, Workspace::Live),
                     "ws-demo" => switch_workspace(app, Workspace::Demo),
+                    "update" => updates::tray_clicked(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
