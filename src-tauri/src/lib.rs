@@ -285,6 +285,14 @@ fn page_theme(app: AppHandle, night: bool) {
     }
 }
 
+/// The page's Print button (a handoff sheet, a ticket). WKWebView ignores
+/// `window.print()`, so on macOS the init script sends it here and the
+/// webview's own print panel opens. Windows (WebView2) prints by itself.
+#[tauri::command]
+fn print_page(webview: tauri::Webview) {
+    let _ = webview.print();
+}
+
 /// Called once, by the first-run choice on the local loading screen (only
 /// that page may call it: capabilities/local-first-run.json). Saves the
 /// choice and restarts onto it, the same path as the tray switch.
@@ -347,6 +355,8 @@ fn init_script(target: &Url, first_run: bool) -> String {
   if (location.origin !== new URL(TARGET).origin && !(location.protocol === 'https:' && OPS_HOSTS.includes(location.hostname))) return;
 
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke(cmd, args) : Promise.resolve();
+  // Mac: WKWebView does nothing on window.print(); open the native print panel.
+  if ({menu_shortcuts}) window.print = () => {{ invoke('print_page').catch(() => {{}}); }};
   // Title bar follows the page's Paper or Night look (Settings > Appearance).
   {{
     let last = null;
@@ -429,7 +439,7 @@ pub fn run() {
         // and WebView2 hand those links to `on_new_window` below instead.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, updates::update_restart])
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, updates::update_restart, print_page])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
@@ -741,6 +751,13 @@ mod tests {
         assert!(s.contains("firstRun: true"));
         assert!(s.contains("\"solutions.serviceroad.ca\""));
         assert!(init_script(&Url::parse(LIVE_URL).unwrap(), false).contains("firstRun: false"));
+    }
+
+    #[test]
+    fn print_goes_to_the_shell_on_mac() {
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        assert!(s.contains("invoke('print_page')"));
+        assert_eq!(s.contains("if (true) window.print"), cfg!(target_os = "macos"));
     }
 
     #[test]

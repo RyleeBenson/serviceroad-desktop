@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Service Road",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "identifier": "ca.serviceroad.desktop",
   "build": {
     "frontendDist": "../src"
