@@ -6,3 +6,4 @@ dist-installers/
 *.key
 .env*
 crates/*/target/
+.secrets/

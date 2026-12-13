@@ -19,6 +19,8 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 #[cfg(target_os = "macos")]
+mod downloads;
+#[cfg(target_os = "macos")]
 mod mac_dialogs;
 mod maps;
 mod updates;
@@ -73,7 +75,7 @@ static VIEWERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
     let n = VIEWERS.fetch_add(1, Ordering::Relaxed);
     let nav = app.clone();
-    WebviewWindowBuilder::new(app, format!("view-{n}"), WebviewUrl::External("about:blank".parse().expect("about:blank")))
+    let builder = WebviewWindowBuilder::new(app, format!("view-{n}"), WebviewUrl::External("about:blank".parse().expect("about:blank")))
         .window_features(features)
         .title("Service Road")
         .inner_size(1100.0, 800.0)
@@ -90,8 +92,11 @@ fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> 
                 open_outside(&nav, u);
                 false
             }
-        })
-        .build()
+        });
+    // Mac: downloads go through the cache folder (src/downloads.rs).
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_download(downloads::handle);
+    builder.build()
 }
 
 /// Opens a link that leaves the app. Map links go to the maps app picked in
@@ -452,6 +457,8 @@ pub fn run() {
             let on_demo = target.host_str() == Some("demo.serviceroad.ca");
             let notify_on = read_setting(&handle, "notify").as_deref() != Some("off");
             let maps_app = MapsApp::from_setting(read_setting(&handle, "maps").as_deref());
+            #[cfg(target_os = "macos")]
+            app.manage(downloads::Staged::default());
             app.manage(Shell {
                 target: target.clone(),
                 notify: AtomicBool::new(notify_on),
@@ -463,7 +470,7 @@ pub fn run() {
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
             // Mica backdrop behind it, light theme to match the Ops app.
-            #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+            #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(unused_mut))]
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Service Road")
                 .inner_size(1600.0, 960.0)
@@ -533,6 +540,14 @@ pub fn run() {
                         tauri::webview::NewWindowResponse::Deny
                     }
                 });
+
+            // Mac: downloads land in the cache folder first and move to
+            // Downloads off the main thread, so macOS asking about the
+            // Downloads folder can't freeze the window (src/downloads.rs).
+            #[cfg(target_os = "macos")]
+            {
+                builder = builder.on_download(downloads::handle);
+            }
 
             #[cfg(target_os = "windows")]
             {
