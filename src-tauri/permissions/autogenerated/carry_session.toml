@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-carry-session"
+description = "Enables the carry_session command without any pre-configured scope."
+commands.allow = ["carry_session"]
+
+[[permission]]
+identifier = "deny-carry-session"
+description = "Denies the carry_session command without any pre-configured scope."
+commands.deny = ["carry_session"]

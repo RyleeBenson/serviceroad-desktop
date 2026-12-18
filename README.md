@@ -1,6 +1,6 @@
 # Service Road desktop
 
-The Service Road dispatcher command center as a desktop app for Windows 11 and macOS. It is a [Tauri 2](https://v2.tauri.app) shell around the Ops web app: a native window shows the real product (by default `https://solutions.serviceroad.ca`), and the shell adds what a browser tab can't do well:
+The Service Road dispatcher command center as a desktop app for Windows 11 and macOS. It is a [Tauri 2](https://v2.tauri.app) shell around the Ops web app: a native window shows the real product (by default `https://app.serviceroad.ca`; Ops' old address solutions.serviceroad.ca still works), and the shell adds what a browser tab can't do well:
 
 - **Native window.** On Windows it uses the standard Windows 11 title bar, so Snap Layouts and the caption buttons work as normal, with a Mica backdrop behind it. The window uses the light theme.
 - **Tray icon.** Closing the window keeps the app running in the tray (the menu bar on a Mac), so notifications keep coming. The tray menu has Open, Notify me about new tickets (on/off, remembered), the workspace switch, Reload, Open in browser (the page you're on), and Quit. On Windows a left click opens the window and a right click opens the menu; on a Mac a click opens the menu, and clicking the Dock icon brings the window back.
@@ -20,7 +20,7 @@ Security: the Ops pages can call exactly three desktop commands, all from the Wi
 SR_URL=http://localhost:8792 npm run dev
 ```
 
-An address that isn't http(s) is ignored and the app opens the saved workspace instead. While `--url` or `SR_URL` is set, the workspace switch in the tray is greyed out. You can also use the installed app with `--url`, for example `"Service Road.exe" --url http://localhost:8792`. The default is `https://solutions.serviceroad.ca`. To use the demo workspace, pass `https://demo.serviceroad.ca`.
+An address that isn't http(s) is ignored and the app opens the saved workspace instead. While `--url` or `SR_URL` is set, the workspace switch in the tray is greyed out. You can also use the installed app with `--url`, for example `"Service Road.exe" --url http://localhost:8792`. The default is `https://app.serviceroad.ca`. To use the demo workspace, pass `https://demo.serviceroad.ca`.
 
 ## One-time setup on a Mac
 
@@ -70,7 +70,7 @@ The installer is not code-signed yet, so Windows SmartScreen shows a blue box, "
 
 **macOS.** Open the .dmg and drag Service Road to Applications. The app isn't notarized by Apple yet; that needs an active Apple Developer Program membership, and enrollment is pending. Until then, macOS says it "could not verify Service Road is free of malware". Click **Done**, open **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to Service Road, then confirm. You only do this once. On macOS 15 and later, right-click > Open no longer gets past this warning.
 
-**Northbound demo or your workspace.** The first time it opens, the app asks which one you want. After that, the tray icon (bottom right next to the clock on Windows, possibly under the ^ arrow; the menu bar at the top right on a Mac) lets you switch between **My workspace** (solutions.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
+**Northbound demo or your workspace.** The first time it opens, the app asks which one you want. After that, the tray icon (bottom right next to the clock on Windows, possibly under the ^ arrow; the menu bar at the top right on a Mac) lets you switch between **My workspace** (app.serviceroad.ca) and **Northbound demo**. The demo is a made-up oilfield service company with sample data, and you can open every section as owner, dispatcher, office, sales, crew or customer. The demo is read-only. The app remembers which one you picked.
 
 **Updates.** From 0.1.7 the app updates itself. It checks for a new version when it starts and every 6 hours, downloads it in the background, and checks it against Service Road's update key. When an update is ready, a notification and a small bar in the window offer **Restart now** or **Later**. You can also check any time from **Check for updates…** in the tray or menu bar menu. Copies on 0.1.6 or older need one more download by hand.
 
@@ -86,7 +86,7 @@ The Mac can build the Windows installer but cannot run it. On a Windows 11 PC, c
 2. The Mica backdrop shows in the title bar and on the loading screen, and Snap Layouts appear when you hover the maximize button.
 3. Toast notifications appear. Tauri notes these only work in the installed app, not in `tauri dev`. Also confirm they show the Service Road name and icon.
 4. The tray icon appears and its menu works. Closing the window hides it to the tray, and Quit exits.
-5. Sign-in to `solutions.serviceroad.ca` persists across restarts (the WebView2 profile keeps the `sh_session` cookie).
+5. Sign-in to `app.serviceroad.ca` persists across restarts (the WebView2 profile keeps the `sh_session` cookie).
 6. High-DPI scaling looks right at 125% and 150%.
 
 ## MSI

@@ -1,6 +1,6 @@
 //! Service Road desktop shell.
 //!
-//! One native window that loads the Ops app (solutions.serviceroad.ca by
+//! One native window that loads the Ops app (app.serviceroad.ca by
 //! default), plus the things a browser tab can't do well for a dispatcher:
 //! a tray icon that keeps the app running, toast notifications when new
 //! tickets land on the Wire, a single running copy, and links to other sites
@@ -27,17 +27,23 @@ mod updates;
 
 use maps::MapsApp;
 
-const LIVE_URL: &str = "https://solutions.serviceroad.ca";
+const LIVE_URL: &str = "https://app.serviceroad.ca";
+/// Where Ops lived until 2026-12-17. Old links and bookmarks still work: the
+/// main window carries them to the same page on app.serviceroad.ca, and a
+/// session signed in here moves there once (carry_session).
+const OLD_LIVE_HOST: &str = "solutions.serviceroad.ca";
+const LIVE_HOST: &str = "app.serviceroad.ca";
 /// Northbound Field Services: the made-up demo company with sample data.
 const DEMO_URL: &str = "https://demo.serviceroad.ca/try";
 
 /// Hosts that run the Ops app itself: the Wire watcher runs on these (and on
 /// a `--url` override), whichever one the window is on.
-const OPS_HOSTS: &[&str] = &["solutions.serviceroad.ca", "demo.serviceroad.ca"];
+const OPS_HOSTS: &[&str] = &["app.serviceroad.ca", "solutions.serviceroad.ca", "demo.serviceroad.ca"];
 
 /// Hosts that stay inside the app window. Everything else opens in the
 /// default browser.
 const APP_HOSTS: &[&str] = &[
+    "app.serviceroad.ca",
     "solutions.serviceroad.ca",
     "demo.serviceroad.ca",
     "localhost",
@@ -245,7 +251,7 @@ fn override_url() -> Option<Url> {
     match Url::parse(raw.trim()) {
         Ok(u) if u.scheme() == "https" || u.scheme() == "http" => Some(u),
         _ => {
-            eprintln!("Ignoring {raw:?}: not a web address. Use something like https://solutions.serviceroad.ca or http://localhost:8792");
+            eprintln!("Ignoring {raw:?}: not a web address. Use something like https://app.serviceroad.ca or http://localhost:8792");
             None
         }
     }
@@ -421,7 +427,65 @@ fn choose_workspace(app: AppHandle, workspace: String) {
 /// link, say) makes it the saved workspace, so the next start opens the
 /// company instead of dropping back into the demo.
 fn is_live_page(u: &Url) -> bool {
-    u.scheme() == "https" && u.host_str() == Some("solutions.serviceroad.ca")
+    u.scheme() == "https" && u.host_str().is_some_and(|h| h == LIVE_HOST || h == OLD_LIVE_HOST)
+}
+
+/// The Ops session cookie, and the company picked for someone in more than
+/// one (Ops' api.ts). Ops sets them per address (no Domain), so a person
+/// signed in at solutions.serviceroad.ca isn't signed in at app.serviceroad.ca.
+const SESSION_COOKIE: &str = "sh_session";
+const CARRIED_COOKIES: &[&str] = &[SESSION_COOKIE, "sr_company"];
+
+/// The loading screen calls this before it opens the workspace. When the
+/// workspace is app.serviceroad.ca and the person is still signed in at the
+/// old address, their session (and picked company) moves to the new one:
+/// same values, same expiry, so updating the app doesn't ask them for an
+/// email code again. The old copies are then removed: with a session at the
+/// old address, Ops would finish a tool sign-in there and the conversation on
+/// app.serviceroad.ca would never hear it came back. Whatever is already at
+/// the new address wins. Async, so it runs off the main thread (WebView2
+/// cookie calls deadlock on it).
+#[tauri::command]
+async fn carry_session(window: tauri::WebviewWindow, shell: tauri::State<'_, Shell>) -> Result<String, ()> {
+    if shell.target.scheme() != "https" || shell.target.host_str() != Some(LIVE_HOST) {
+        return Ok("not the live workspace".into());
+    }
+    let old_url = Url::parse(&format!("https://{OLD_LIVE_HOST}/")).expect("old address");
+    let new_url = Url::parse(&format!("https://{LIVE_HOST}/")).expect("new address");
+    let names_at = |w: &tauri::WebviewWindow, u: &Url| -> Vec<String> {
+        w.cookies_for_url(u.clone()).map(|v| v.iter().map(|c| c.name().to_string()).collect()).unwrap_or_default()
+    };
+    let old: Vec<_> = window
+        .cookies_for_url(old_url)
+        .map_err(|e| eprintln!("Reading cookies failed: {e}"))?
+        .into_iter()
+        .filter(|c| CARRIED_COOKIES.contains(&c.name()))
+        .collect();
+    if !old.iter().any(|c| c.name() == SESSION_COOKIE) {
+        return Ok("not signed in at the old address".into());
+    }
+    let there = names_at(&window, &new_url);
+    let mut carried = 0;
+    for c in old.iter().filter(|c| !there.iter().any(|n| n == c.name())) {
+        let mut c = c.clone();
+        c.set_domain(LIVE_HOST);
+        // WebKit marks a cookie HTTP-only whenever the HttpOnly key is there,
+        // even as FALSE; sr_company must stay readable and writable by the
+        // page (Ops' company picker), so leave the key out.
+        if c.http_only() == Some(false) {
+            c.set_http_only(None);
+        }
+        window.set_cookie(c).map_err(|e| eprintln!("Copying a cookie failed: {e}"))?;
+        carried += 1;
+    }
+    if !names_at(&window, &new_url).iter().any(|n| n == SESSION_COOKIE) {
+        eprintln!("The session copy didn't take; leaving the old address signed in");
+        return Err(());
+    }
+    for c in old {
+        let _ = window.delete_cookie(c);
+    }
+    Ok(if carried > 0 { "moved".into() } else { "already signed in at the new address".into() })
 }
 
 fn show_main(app: &AppHandle) {
@@ -443,6 +507,8 @@ fn init_script(target: &Url, first_run: bool) -> String {
     // must not act on those keys too (or it toggles twice).
     let menu_shortcuts = cfg!(target_os = "macos");
     let version_json = serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap();
+    let live_host_json = serde_json::to_string(LIVE_HOST).unwrap();
+    let old_host_json = serde_json::to_string(OLD_LIVE_HOST).unwrap();
     format!(
         r#"(() => {{
   if (window.top !== window) return;
@@ -461,6 +527,14 @@ fn init_script(target: &Url, first_run: bool) -> String {
     if (!editable && !selected) e.preventDefault();
   }});
   if (location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') return;
+  // Ops moved to app.serviceroad.ca. An old link or bookmark opened in the
+  // window goes to the same page there (Ops' own move.ts leaves installed
+  // apps alone). Not /api/: sign-in returns land on the old address on
+  // purpose, and Ops passes them on.
+  if (new URL(TARGET).hostname === {live_host_json} && location.protocol === 'https:' && location.hostname === {old_host_json} && !location.pathname.startsWith('/api/')) {{
+    location.replace('https://' + {live_host_json} + location.pathname + location.search + location.hash);
+    return;
+  }}
   // The Wire watcher runs on the Ops app wherever the window is: the start
   // address, or the other workspace reached from inside the app.
   const OPS_HOSTS = {ops_hosts_json};
@@ -551,7 +625,7 @@ pub fn run() {
         // and WebView2 hand those links to `on_new_window` below instead.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, updates::update_restart, print_page])
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
@@ -760,7 +834,7 @@ pub fn run() {
             let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, notify_on, None::<&str>)?;
             // With --url or SR_URL set, the address is fixed for this run and
             // a restart would land on it again, so the switch is greyed out.
-            let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (solutions.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
+            let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (app.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
             let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
             let apple_label = if cfg!(target_os = "macos") { "Open maps in Apple Maps" } else { "Open maps in Apple Maps (web)" };
             let maps_apple = CheckMenuItem::with_id(app, "maps-apple", apple_label, true, maps_app == MapsApp::Apple, None::<&str>)?;
@@ -900,6 +974,8 @@ mod tests {
     #[test]
     fn live_page_is_only_the_live_host_over_https() {
         assert!(is_live_page(&Url::parse("https://solutions.serviceroad.ca/login").unwrap()));
+        assert!(is_live_page(&Url::parse("https://app.serviceroad.ca/").unwrap()));
+        assert!(!is_live_page(&Url::parse("https://app.serviceroad.ca.evil.com/").unwrap()));
         assert!(!is_live_page(&Url::parse("http://solutions.serviceroad.ca/").unwrap()));
         assert!(!is_live_page(&Url::parse("https://demo.serviceroad.ca/try").unwrap()));
         assert!(!is_live_page(&Url::parse("https://solutions.serviceroad.ca.evil.com/").unwrap()));
@@ -909,7 +985,7 @@ mod tests {
     fn override_wins_then_saved_then_demo() {
         let o = Url::parse("http://localhost:8792/").unwrap();
         assert_eq!(target_url(Some(&o), Some(Workspace::Live)), o);
-        assert_eq!(target_url(None, Some(Workspace::Live)).as_str(), "https://solutions.serviceroad.ca/");
+        assert_eq!(target_url(None, Some(Workspace::Live)).as_str(), "https://app.serviceroad.ca/");
         assert_eq!(target_url(None, None).as_str(), DEMO_URL);
     }
 
@@ -935,5 +1011,39 @@ mod tests {
         assert!(s.contains("unseen.length > BULK ? []"));
         assert!(s.contains("t.created_at || t.updated_at"));
         assert!(s.contains("t.work_date"));
+    }
+
+    #[test]
+    fn new_address_stays_in_the_app_and_runs_the_sign_in_trip() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(stays_in_app(&u("https://app.serviceroad.ca/connections")));
+        assert!(is_link_wait(&u("https://app.serviceroad.ca/link-wait")));
+        // A tool sign-in returns to the old address (the one registered with
+        // the service), and Ops passes it on to the new one: all in the window.
+        let mut trip = Trip::Waiting;
+        for (addr, stay) in [
+            ("https://app.serviceroad.ca/api/tools/start?x=1", true),
+            ("https://calendly.com/oauth/authorize?x=1", true),
+            ("https://solutions.serviceroad.ca/api/outside/back?code=1&state=2", true),
+            ("https://app.serviceroad.ca/api/outside/back?code=1&state=2", true),
+            ("https://app.serviceroad.ca/connections?outside=linked", true),
+        ] {
+            let (ok, next) = viewer_step(trip, &u(addr));
+            assert_eq!(ok, stay, "{addr}");
+            trip = next;
+        }
+        assert_eq!(trip, Trip::Plain);
+        assert_eq!(viewer_step(trip, &u("https://calendly.com/x")), (false, Trip::Plain));
+    }
+
+    #[test]
+    fn main_window_carries_old_links_to_the_new_address() {
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        assert!(s.contains("location.hostname === \"solutions.serviceroad.ca\""));
+        assert!(s.contains("!location.pathname.startsWith('/api/')"));
+        assert!(s.contains("\"app.serviceroad.ca\""));
+        // Only when the workspace is the new address: the check is on TARGET,
+        // so --url https://solutions.serviceroad.ca still stays there.
+        assert!(s.contains("new URL(TARGET).hostname === \"app.serviceroad.ca\""));
     }
 }

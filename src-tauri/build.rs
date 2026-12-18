@@ -6,13 +6,14 @@ fn main() {
     // file system, shell or notification APIs directly.
     // page_theme (also Ops origin) only switches the title bar light or dark.
     // choose_workspace is for the local loading screen's
-    // first-run choice only (capabilities/local-first-run.json).
+    // first-run choice only (capabilities/local-first-run.json), and so is
+    // carry_session (moves a session from the old Ops address to the new one).
     // print_page (Ops origin) only opens the print panel for the page itself.
     // update_restart (Ops origin, the update bar) only installs an update the
     // app already downloaded and checked against the update key.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "update_restart", "print_page"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "carry_session", "update_restart", "print_page"])),
     )
     .expect("failed to run tauri-build");
 }

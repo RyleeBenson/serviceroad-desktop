@@ -51,7 +51,7 @@
     </div>
   </main>
 <script>
-  const target = (window.__SR_DESKTOP__ && window.__SR_DESKTOP__.target) || 'https://solutions.serviceroad.ca';
+  const target = (window.__SR_DESKTOP__ && window.__SR_DESKTOP__.target) || 'https://app.serviceroad.ca';
   // Mica only exists on Windows 11. Windows 10 reports the same user agent, so
   // ask for the platform version: 13 and up is Windows 11. Elsewhere the page
   // stays opaque, so a Windows 10 PC never shows a see-through window.
@@ -80,6 +80,11 @@
     try {
       // Opaque request: just confirms the server answers before we leave this screen.
       await fetch(target, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+      // Ops moved to app.serviceroad.ca: bring the session from the old
+      // address first, so nobody is asked to sign in again. Never wait long.
+      if (window.__TAURI_INTERNALS__) {
+        await Promise.race([window.__TAURI_INTERNALS__.invoke('carry_session').catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+      }
       location.replace(target);
     } catch (e) {
       const slow = e && e.name === 'AbortError';
