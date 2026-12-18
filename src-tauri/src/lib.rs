@@ -67,36 +67,143 @@ struct Shell {
 
 static VIEWERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// Where a viewer window is on a sign-in trip. Ops opens every tool sign-in
+/// (Stripe, Calendly, Google, Microsoft, mailboxes) as a window on its own
+/// `/link-wait` page, sends that window to the service's sign-in page, and the
+/// service sends it back to an Ops page that tells the conversation and
+/// closes the window. The service's pages have to load inside the app, so the
+/// return lands signed in to Ops (the browser isn't, and Ops refuses a return
+/// without the session on purpose).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trip {
+    /// An ordinary viewer: other sites go to the browser.
+    Plain,
+    /// On Ops `/link-wait`, about to go to the service.
+    Waiting,
+    /// On the service's pages.
+    Out,
+}
+
+fn is_link_wait(u: &Url) -> bool {
+    stays_in_app(u) && matches!(u.scheme(), "http" | "https") && u.path() == "/link-wait"
+}
+
+/// Whether a viewer window loads `u` itself (true) or sends it out (false),
+/// and where that leaves its trip. Only https pages of other sites come in,
+/// and only between `/link-wait` and the first Ops page after it: once the
+/// window is back on Ops, other sites go to the browser again.
+fn viewer_step(trip: Trip, u: &Url) -> (bool, Trip) {
+    if stays_in_app(u) {
+        if !matches!(u.scheme(), "http" | "https") {
+            // about:blank and data: frames on the service's own pages.
+            (true, trip)
+        } else if is_link_wait(u) {
+            (true, Trip::Waiting)
+        } else if trip == Trip::Out {
+            (true, Trip::Plain)
+        } else {
+            // Waiting stays Waiting: Ops may pass through its own address
+            // that redirects to the service.
+            (true, trip)
+        }
+    } else if u.scheme() == "https" && trip != Trip::Plain {
+        (true, Trip::Out)
+    } else {
+        (false, trip)
+    }
+}
+
 /// A plain window for a Service Road page a link asked to open separately.
 /// It shares the main window's session (WebKit/WebView2 hand over the same
 /// configuration through `features`), has no access to the shell's commands
 /// (capabilities name only "main"), and sends other sites out like the main
-/// window does.
-fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures) -> tauri::Result<tauri::WebviewWindow> {
+/// window does, except during a sign-in trip (see `Trip`). A page in it can
+/// close it with `window.close()` (Mac: src/mac_dialogs.rs).
+fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures, start: Trip) -> tauri::Result<tauri::WebviewWindow> {
     let n = VIEWERS.fetch_add(1, Ordering::Relaxed);
     let nav = app.clone();
+    let trip = std::sync::Arc::new(std::sync::Mutex::new(start));
+    // Popups a sign-in page opened (a "Sign in with Google" window). They
+    // close with this window, so none is left behind once the trip is over.
+    let kids: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
     let builder = WebviewWindowBuilder::new(app, format!("view-{n}"), WebviewUrl::External("about:blank".parse().expect("about:blank")))
+        // The size a page asked for (Ops' sign-in window is 520 x 680) wins
+        // over this default, which suits a photo or a printable ticket.
+        .inner_size(1100.0, 800.0)
         .window_features(features)
         .title("Service Road")
-        .inner_size(1100.0, 800.0)
         .min_inner_size(480.0, 360.0)
         .theme(Some(if app.state::<Shell>().night.load(Ordering::Relaxed) { tauri::Theme::Dark } else { tauri::Theme::Light }))
         .disable_drag_drop_handler()
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(if title.trim().is_empty() { "Service Road" } else { &title });
         })
-        .on_navigation(move |u| {
-            if stays_in_app(u) {
-                true
-            } else {
-                open_outside(&nav, u);
-                false
+        .on_navigation({
+            let trip = trip.clone();
+            move |u| {
+                let mut t = trip.lock().unwrap_or_else(|e| e.into_inner());
+                let (inside, next) = viewer_step(*t, u);
+                *t = next;
+                drop(t);
+                if !inside {
+                    open_outside(&nav, u);
+                }
+                inside
+            }
+        })
+        // A service's sign-in page that opens a popup of its own (a "Sign in
+        // with Google" button) gets it as another window in the app, on the
+        // same trip. Outside a trip, the same as the main window.
+        .on_new_window({
+            let app = app.clone();
+            let kids = kids.clone();
+            move |u, features| {
+                let t = *trip.lock().unwrap_or_else(|e| e.into_inner());
+                let https = u.scheme() == "https";
+                let child = if t != Trip::Plain && https && !stays_in_app(&u) {
+                    Some(Trip::Out)
+                } else if matches!(u.scheme(), "http" | "https") && stays_in_app(&u) {
+                    Some(if is_link_wait(&u) { Trip::Waiting } else { Trip::Plain })
+                } else {
+                    None
+                };
+                if let Some(start) = child {
+                    match open_viewer(&app, features, start) {
+                        Ok(window) => {
+                            if start == Trip::Out {
+                                kids.lock().unwrap_or_else(|e| e.into_inner()).push(window.label().to_string());
+                            }
+                            return tauri::webview::NewWindowResponse::Create { window };
+                        }
+                        Err(e) => eprintln!("Could not open a window for {u} ({e})"),
+                    }
+                } else if matches!(u.scheme(), "http" | "https" | "mailto" | "tel") {
+                    open_outside(&app, &u);
+                } else {
+                    eprintln!("Ignoring a new-window request for {u}");
+                }
+                tauri::webview::NewWindowResponse::Deny
             }
         });
+    // The spot a page asks for comes out wrong on the Mac (WebKit gives it
+    // bottom-up, Tauri places it top-down), so a sign-in window could open
+    // half off the screen. It opens in the middle of the screen instead.
+    let builder = if start == Trip::Plain { builder } else { builder.center() };
     // Mac: downloads go through the cache folder (src/downloads.rs).
     #[cfg(target_os = "macos")]
     let builder = builder.on_download(downloads::handle);
-    builder.build()
+    let window = builder.build()?;
+    let app = app.clone();
+    window.on_window_event(move |e| {
+        if matches!(e, tauri::WindowEvent::Destroyed) {
+            for label in kids.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+                if let Some(w) = app.get_webview_window(&label) {
+                    let _ = w.close();
+                }
+            }
+        }
+    });
+    Ok(window)
 }
 
 /// Opens a link that leaves the app. Map links go to the maps app picked in
@@ -523,7 +630,8 @@ pub fn run() {
                     let handle = handle.clone();
                     move |u, features| {
                         if matches!(u.scheme(), "http" | "https") && stays_in_app(&u) {
-                            match open_viewer(&handle, features) {
+                            let start = if is_link_wait(&u) { Trip::Waiting } else { Trip::Plain };
+                            match open_viewer(&handle, features, start) {
                                 Ok(window) => return tauri::webview::NewWindowResponse::Create { window },
                                 Err(e) => {
                                     eprintln!("Could not open a viewer window for {u} ({e}); opening it here");
@@ -743,6 +851,51 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn u(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn sign_in_window_keeps_the_service_inside_until_back_on_ops() {
+        let mut t = Trip::Plain;
+        let steps = [
+            ("https://solutions.serviceroad.ca/link-wait", true, Trip::Waiting),
+            ("https://solutions.serviceroad.ca/api/tools/start?x=1", true, Trip::Waiting),
+            ("https://calendly.com/oauth/authorize?client_id=a", true, Trip::Out),
+            ("about:blank", true, Trip::Out),
+            ("https://accounts.google.com/o/oauth2/v2/auth", true, Trip::Out),
+            ("https://solutions.serviceroad.ca/connections?outside=linked", true, Trip::Plain),
+            ("https://calendly.com/help", false, Trip::Plain),
+        ];
+        for (addr, inside, next) in steps {
+            let (i, n) = viewer_step(t, &u(addr));
+            assert_eq!((i, n), (inside, next), "{addr}");
+            t = n;
+        }
+    }
+
+    #[test]
+    fn plain_viewer_still_sends_other_sites_out() {
+        assert_eq!(viewer_step(Trip::Plain, &u("https://calendly.com/")), (false, Trip::Plain));
+        assert_eq!(viewer_step(Trip::Plain, &u("https://demo.serviceroad.ca/tickets/1")), (true, Trip::Plain));
+    }
+
+    #[test]
+    fn sign_in_trip_takes_https_only() {
+        assert_eq!(viewer_step(Trip::Waiting, &u("http://calendly.com/")), (false, Trip::Waiting));
+        assert_eq!(viewer_step(Trip::Out, &u("mailto:a@b.c")), (false, Trip::Out));
+        assert_eq!(viewer_step(Trip::Waiting, &u("file:///etc/passwd")), (false, Trip::Waiting));
+    }
+
+    #[test]
+    fn link_wait_is_only_on_ops_hosts() {
+        assert!(is_link_wait(&u("http://localhost:8792/link-wait")));
+        assert!(!is_link_wait(&u("https://calendly.com/link-wait")));
+        assert!(!is_link_wait(&u("https://solutions.serviceroad.ca.evil.com/link-wait")));
+        // Reused window ("Open it again"): back on /link-wait starts a new trip.
+        assert_eq!(viewer_step(Trip::Plain, &u("https://solutions.serviceroad.ca/link-wait")), (true, Trip::Waiting));
+    }
 
     #[test]
     fn live_page_is_only_the_live_host_over_https() {

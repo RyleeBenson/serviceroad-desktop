@@ -12,8 +12,15 @@
 //! again so WebKit re-reads what it can answer. WebKit keeps the page's script
 //! paused until the completion handler runs, so the page gets its answer just
 //! as it would in a browser.
+//!
+//! `window.close()` works the same way: WebKit asks the delegate to close the
+//! window (`webViewDidClose:`) and wry doesn't answer that either, so a
+//! sign-in window Ops opened could never close itself. It is answered here
+//! for the windows a page opened (viewers); the main window is left alone, so
+//! a page can't hide it.
 
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use block2::Block;
 use objc2::rc::Retained;
@@ -24,6 +31,9 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 /// NSAlertFirstButtonReturn: the first button added (OK).
 const FIRST_BUTTON: isize = 1000;
 
+/// The main window's WKWebView, which `window.close()` never closes.
+static MAIN: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
+
 /// Hooks up the dialogs for one WKWebView. Call on the main thread.
 ///
 /// # Safety
@@ -33,6 +43,8 @@ pub unsafe fn install(webview: *mut c_void) {
     if wk.is_null() {
         return;
     }
+    // The first web view hooked up is the main window's.
+    let _ = MAIN.compare_exchange(std::ptr::null_mut(), wk, Ordering::Relaxed, Ordering::Relaxed);
     let delegate: *mut AnyObject = msg_send![wk, UIDelegate];
     if delegate.is_null() {
         return;
@@ -58,6 +70,12 @@ pub unsafe fn install(webview: *mut c_void) {
         std::mem::transmute::<PromptFn, Imp>(prompt as PromptFn),
         block_args_prompt,
     );
+    add(
+        cls,
+        sel!(webViewDidClose:),
+        std::mem::transmute::<CloseFn, Imp>(did_close as CloseFn),
+        c"v@:@",
+    );
     // WebKit notes which methods the delegate has when it is set; set it again
     // so it sees the new ones. wry keeps its own strong reference to the
     // delegate, so the brief nil doesn't release it.
@@ -82,6 +100,20 @@ type PromptFn = unsafe extern "C-unwind" fn(
     *mut AnyObject,
     &Block<dyn Fn(*mut NSString)>,
 );
+
+type CloseFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
+
+/// The page called `window.close()` and WebKit allowed it (only a window a
+/// script opened). Close its window the normal way, so Tauri sees it go.
+unsafe extern "C-unwind" fn did_close(_this: *mut AnyObject, _cmd: Sel, webview: *mut AnyObject) {
+    if webview.is_null() || webview == MAIN.load(Ordering::Relaxed) {
+        return;
+    }
+    let window: *mut AnyObject = msg_send![webview, window];
+    if !window.is_null() {
+        let _: () = msg_send![window, performClose: std::ptr::null_mut::<AnyObject>()];
+    }
+}
 
 /// A modal alert with the page's message as its heading and the given
 /// buttons, in order (the first is the default, Return).
