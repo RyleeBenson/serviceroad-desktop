@@ -18,6 +18,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+mod computer;
 #[cfg(target_os = "macos")]
 mod downloads;
 #[cfg(target_os = "macos")]
@@ -516,7 +517,7 @@ fn init_script(target: &Url, first_run: bool) -> String {
   // version and updater: 0.1.7 and later update themselves. A page that sees
   // __SR_DESKTOP__ without a version is on 0.1.6 or older and can offer the
   // download instead.
-  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true }};
+  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true, computer: true }};
   // Right-click: the browser's own menu (Back, Save as, Print) has no place in
   // the app. Keep it where it's useful: in text fields and on selected text,
   // for cut, copy and paste.
@@ -625,7 +626,9 @@ pub fn run() {
         // and WebView2 hand those links to `on_new_window` below instead.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(computer::Grant::default())
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page, computer::computer_pick, computer::computer_read])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();

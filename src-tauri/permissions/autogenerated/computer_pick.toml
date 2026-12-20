@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-computer-pick"
+description = "Enables the computer_pick command without any pre-configured scope."
+commands.allow = ["computer_pick"]
+
+[[permission]]
+identifier = "deny-computer-pick"
+description = "Denies the computer_pick command without any pre-configured scope."
+commands.deny = ["computer_pick"]

@@ -1,0 +1,20 @@
+[package]
+name = "sr-agent"
+version = "0.1.0"
+description = "Service Road Pro device side: company folder policy, file tools, local audit queue. Shared by the desktop app and, later, the sr CLI."
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+hex = "0.4"
+dunce = "1"
+dirs = "7"
+thiserror = "2"
+regex = "1"
+
+[dev-dependencies]
+tempfile = "3"
+

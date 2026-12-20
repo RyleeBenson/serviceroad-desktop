@@ -9,11 +9,15 @@ fn main() {
     // first-run choice only (capabilities/local-first-run.json), and so is
     // carry_session (moves a session from the old Ops address to the new one).
     // print_page (Ops origin) only opens the print panel for the page itself.
+    // computer_pick and computer_read (Ops origin, main window): the setup
+    // assistant's "Set up from this computer". Pick shows the system folder
+    // chooser; read hands over one file inside the folder the person picked
+    // (src/computer.rs, crates/sr-agent scan).
     // update_restart (Ops origin, the update bar) only installs an update the
     // app already downloaded and checked against the update key.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "carry_session", "update_restart", "print_page"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "carry_session", "update_restart", "print_page", "computer_pick", "computer_read"])),
     )
     .expect("failed to run tauri-build");
 }

@@ -1,6 +1,6 @@
 [package]
 name = "serviceroad-desktop"
-version = "0.1.11"
+version = "0.1.12"
 description = "Service Road dispatcher command center"
 edition = "2021"
 publish = false
@@ -21,7 +21,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 tauri-plugin-updater = "2.14.1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "sync"] }
+# Set up from this computer (src/computer.rs): native folder chooser, and the
+# folder grant, walk and reads in the shared device crate.
+tauri-plugin-dialog = "2"
+sr-agent = { path = "../crates/sr-agent" }
+base64 = "0.23"
 
 # Mac only: native alert/confirm/prompt for the page (src/mac_dialogs.rs).
 # Same versions wry already pulls in, so nothing new is downloaded.
