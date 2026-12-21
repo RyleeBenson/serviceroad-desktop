@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Service Road</title>
+<title>OSMOSIS</title>
 <style>
-  /* Brand Paper tokens (31-brand/tokens/sr-tokens.css): light, to match the Ops app that loads next. */
-  :root { --paper: #F4F1EA; --card: #FFFFFF; --ink: #111111; --muted: #52525B; --gold: #755A16; --deep: #755A16; --line: #E8E3D9; }
+  /* OSMOSIS light colours (31-brand/logos/osmosis/README.md), to match the web app that loads next. */
+  :root { --paper: #F1F3F8; --card: #FFFFFF; --ink: #0C1238; --muted: #4C5479; --accent: #1B2FC4; --line: #D5DAEA; }
   html, body { margin: 0; height: 100%; }
   /* Transparent on Windows so the Mica backdrop shows while the Ops app loads. */
   body { background: var(--paper); color: var(--ink); font: 400 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; display: grid; place-items: center; }
   body.mica { background: transparent; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; width: min(420px, 86vw); box-shadow: 0 1px 2px rgba(17,17,17,.06); }
-  .mark { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: .01em; }
-  .rule { width: 28px; height: 3px; background: var(--gold); border-radius: 2px; }
+  .mark { color: var(--accent); }
+  .mark svg { display: block; height: 20px; width: auto; }
   p { margin: 14px 0 0; color: var(--muted); }
   .bar { margin-top: 18px; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 35%; background: var(--deep); animation: slide 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+  .bar i { display: block; height: 100%; width: 35%; background: var(--accent); animation: slide 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
   @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
   @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; } }
-  button { margin-top: 18px; font: inherit; font-weight: 600; color: var(--card); background: var(--ink); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
-  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button { margin-top: 18px; font: inherit; font-weight: 600; color: var(--card); background: var(--accent); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   [hidden] { display: none !important; }
   .small { font-size: 13px; margin-top: 8px; }
   .choice h1 { margin: 16px 0 0; font-size: 20px; font-weight: 600; }
@@ -33,19 +33,19 @@
 </head>
 <body>
   <main class="card" aria-live="polite">
-    <div class="mark"><span class="rule" aria-hidden="true"></span>Service Road</div>
+    <div class="mark"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OSMOSIS" viewBox="0 0 580 100"><g fill="none" stroke="currentColor" stroke-width="13"><path d="M90.61 34.41A43.5 43.5 0 1 1 65.59 9.39"/><path d="M28.66 52.62A21.5 21.5 0 1 1 47.38 71.34"/></g><path d="M166.81 18.04A23 21.75 0 1 0 146.5 50A23 21.75 0 1 1 126.19 81.96" fill="none" stroke="currentColor" stroke-width="13"/><path fill="currentColor" d="M193 100L193 0L206 0L237 66.63L268 0L281 0L281 100L268 100L268 20.71L237 87.34L206 20.71L206 100Z"/><circle cx="348" cy="50" r="43.5" fill="none" stroke="currentColor" stroke-width="13"/><path d="M464.81 18.04A23 21.75 0 1 0 444.5 50A23 21.75 0 1 1 424.19 81.96" fill="none" stroke="currentColor" stroke-width="13"/><rect x="491" width="13" height="100" fill="currentColor"/><path d="M570.81 18.04A23 21.75 0 1 0 550.5 50A23 21.75 0 1 1 530.19 81.96" fill="none" stroke="currentColor" stroke-width="13"/></svg></div>
     <div id="choice" class="choice" hidden>
       <h1>Where do you want to start?</h1>
-      <button class="opt" id="pick-live" type="button">Sign in to my company<span>Your own Service Road workspace. Sign in with your work email.</span></button>
-      <button class="opt alt" id="pick-demo" type="button">Look around the demo first<span>Northbound Field Services, a made-up company with sample data. Read-only.</span></button>
+      <button class="opt" id="pick-live" type="button">Sign in to my company<span>Your own OSMOSIS workspace. Sign in with your work email.</span></button>
+      <button class="opt alt" id="pick-demo" type="button">Look around the demo first<span>Fairmeasure Instruments, a made-up company with sample data. Read-only.</span></button>
       <p class="small" id="where"></p>
     </div>
     <div id="loading">
-      <p>Connecting to <code id="host">Ops</code></p>
+      <p>Connecting to <code id="host">OSMOSIS</code></p>
       <div class="bar" aria-hidden="true"><i></i></div>
     </div>
     <div id="offline" hidden>
-      <p id="why">Can't reach <code id="host2">Ops</code>. Check this computer's internet connection, then try again.</p>
+      <p id="why">Can't reach <code id="host2">OSMOSIS</code>. Check this computer's internet connection, then try again.</p>
       <p class="small">Trying again on its own every 20 seconds.</p>
       <button id="retry" type="button">Try again</button>
     </div>
@@ -110,8 +110,8 @@
   if (firstRun && invoke) {
     const mac = /Mac/.test(navigator.platform || navigator.userAgent);
     document.getElementById('where').textContent = mac
-      ? 'You can switch later from the Service Road icon in the menu bar, at the top right of your screen.'
-      : 'You can switch later from the Service Road icon in the taskbar corner, next to the clock. If you don\'t see it, click the ^ arrow there.';
+      ? 'You can switch later from the OSMOSIS icon in the menu bar, at the top right of your screen.'
+      : 'You can switch later from the OSMOSIS icon in the taskbar corner, next to the clock. If you don\'t see it, click the ^ arrow there.';
     document.getElementById('loading').hidden = true;
     document.getElementById('choice').hidden = false;
     const pick = ws => {

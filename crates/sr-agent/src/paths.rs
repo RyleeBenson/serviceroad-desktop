@@ -147,7 +147,7 @@ pub fn reopen_matches(checked: &Checked) -> Result<(), Denied> {
     }
 }
 
-fn canonical(p: &Path) -> Result<PathBuf, Denied> {
+pub(crate) fn canonical(p: &Path) -> Result<PathBuf, Denied> {
     dunce::canonicalize(p).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Denied::NotFound,
         _ => Denied::Io(plain_io(&e).into()),
@@ -156,7 +156,7 @@ fn canonical(p: &Path) -> Result<PathBuf, Denied> {
 
 /// Names Windows refuses or treats specially. Checked on every platform so a
 /// policy behaves the same on a Mac used for development.
-fn check_name(n: &str) -> Result<(), Denied> {
+pub(crate) fn check_name(n: &str) -> Result<(), Denied> {
     let bad = || Err(Denied::BadName(n.to_string()));
     // Alternate data streams (file.txt:hidden) and other reserved characters.
     if n.chars().any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*') || (c as u32) < 32) {
@@ -202,10 +202,62 @@ fn eq_component(a: &Component, b: &Component, fold: bool) -> bool {
 
 /// Folders the assistant never touches, whatever the policy says.
 pub(crate) fn is_system_folder(p: &Path) -> bool {
-    system_folders().iter().any(|s| norm_starts_with(p, s))
+    // Moving a file into the bin is deleting it, and that has its own level and its own question.
+    if p.components().any(|c| is_bin(&c.as_os_str().to_string_lossy())) {
+        return true;
+    }
+    if cloud_folders().iter().any(|c| norm_starts_with(p, c)) {
+        return false;
+    }
+    system_folders().iter().any(|s| norm_starts_with(p, s)) || other_profile(p) || home_settings(p)
 }
 
-fn system_folders() -> Vec<PathBuf> {
+/// The Trash or Recycle Bin, on this disk or any drive plugged in.
+fn is_bin(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == ".trash" || n == ".trashes" || n.starts_with(".trash-") || n == "$recycle.bin"
+}
+
+/// Test builds only (SR_TEST_WHOLE_ROOT): a made-up computer that stands in for this one, so a whole-computer walk
+/// never lists the real files. Always none in a release.
+pub fn test_computer() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os("SR_TEST_WHOLE_ROOT").and_then(|p| dunce::canonicalize(p).ok())
+}
+
+/// Dropbox, OneDrive, Google Drive and iCloud Drive keep a company's files
+/// under the Mac's Library folder. Those are the person's files, not the system's.
+pub(crate) fn cloud_folders() -> Vec<PathBuf> {
+    if !cfg!(target_os = "macos") || test_computer().is_some() {
+        return Vec::new();
+    }
+    let Some(h) = dirs::home_dir() else { return Vec::new() };
+    vec![h.join("Library/CloudStorage"), h.join("Library/Mobile Documents/com~apple~CloudDocs")]
+}
+
+/// Another person's files on a shared computer.
+fn other_profile(p: &Path) -> bool {
+    let Some(home) = dirs::home_dir() else { return false };
+    let Some(all) = home.parent().filter(|a| a.components().count() > 1) else { return false };
+    if !norm_starts_with(p, all) || norm_starts_with(p, &home) {
+        return false;
+    }
+    match p.components().nth(all.components().count()) {
+        Some(c) => !matches!(c.as_os_str().to_string_lossy().to_ascii_lowercase().as_str(), "shared" | "public"),
+        None => false,
+    }
+}
+
+/// `~/.ssh`, `~/.aws`, `~/.zshrc`: where sign-ins and start-up scripts live.
+fn home_settings(p: &Path) -> bool {
+    let Some(home) = dirs::home_dir() else { return false };
+    norm_starts_with(p, &home)
+        && p.components().nth(home.components().count()).is_some_and(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+}
+
+pub(crate) fn system_folders() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     #[cfg(windows)]
     {

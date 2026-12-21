@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desk-forget"
+description = "Enables the desk_forget command without any pre-configured scope."
+commands.allow = ["desk_forget"]
+
+[[permission]]
+identifier = "deny-desk-forget"
+description = "Denies the desk_forget command without any pre-configured scope."
+commands.deny = ["desk_forget"]

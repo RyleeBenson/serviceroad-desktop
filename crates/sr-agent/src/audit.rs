@@ -51,6 +51,24 @@ impl AuditQueue {
         Ok(Self { path: path.to_path_buf(), device: device.to_string(), next_seq, last_hash })
     }
 
+    /// Opens the queue. A log that no longer adds up (a power cut half way through a line, or an edit) is set aside under
+    /// a new name, never deleted, and the new log's first entry says which file, its hash and what was wrong with it.
+    /// Without this, one damaged line would shut the computer off for good.
+    pub fn open_or_restart(path: &Path, device: &str) -> Result<Self, AuditError> {
+        let wrong = match Self::open(path, device) {
+            Err(e @ (AuditError::Corrupt { .. } | AuditError::Broken { .. })) => e.to_string(),
+            other => return other,
+        };
+        let io = |source| AuditError::Io { path: path.to_path_buf(), source };
+        let old = std::fs::read(path).map_err(io)?;
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let aside = path.with_file_name(format!("{}-damaged-{at}.jsonl", path.file_stem().unwrap_or_default().to_string_lossy()));
+        std::fs::rename(path, &aside).map_err(io)?;
+        let mut q = Self::open(path, device)?;
+        q.append("log_restarted", serde_json::json!({ "kept_as": aside.file_name().map(|n| n.to_string_lossy().to_string()), "sha256": hex::encode(Sha256::digest(&old)), "why": wrong }))?;
+        Ok(q)
+    }
+
     pub fn append(&mut self, kind: &str, data: Value) -> Result<Entry, AuditError> {
         let at_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -123,7 +123,7 @@ fn target_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 /// window.
 fn deliver<R: Runtime>(app: &AppHandle<R>, staged: PathBuf) {
     let Some(target) = target_dir(app) else {
-        kept_here(app, &staged, "Service Road couldn't find your Downloads folder.");
+        kept_here(app, &staged, "OSMOSIS couldn't find your Downloads folder.");
         return;
     };
     let name = staged.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "download".into());
@@ -140,9 +140,9 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, staged: PathBuf) {
         Err(mpsc::RecvTimeoutError::Timeout) => {
             notify(
                 app,
-                "Allow Service Road to use Downloads",
+                "Allow OSMOSIS to use Downloads",
                 &format!(
-                    "{} is ready. macOS is asking whether Service Road may save to your Downloads folder: choose Allow to finish.",
+                    "{} is ready. macOS is asking whether OSMOSIS may save to your Downloads folder: choose Allow to finish.",
                     name.to_string_lossy()
                 ),
             );
@@ -161,7 +161,7 @@ fn deliver<R: Runtime>(app: &AppHandle<R>, staged: PathBuf) {
         }
         Err(e) => {
             eprintln!("download: could not move {} to {} ({e})", staged.display(), target.display());
-            kept_here(app, &staged, "macOS didn't let Service Road save to Downloads, so the file is in Finder instead.");
+            kept_here(app, &staged, "macOS didn't let OSMOSIS save to Downloads, so the file is in Finder instead.");
         }
     }
 }

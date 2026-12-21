@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSMO is asking</title>
+<link rel="stylesheet" href="access.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 24px 26px 16px; }
+  h1 { font-size: 21px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .where { margin-top: 6px; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  pre { flex: 1; min-height: 60px; margin: 16px 0 0; padding: 12px 14px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font: 12.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  pre .a { background: rgba(46, 125, 50, .16); display: block; } pre .d { background: rgba(179, 38, 30, .14); display: block; } pre .h { color: var(--muted); display: block; }
+  .note { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  footer { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 26px 20px; }
+  footer .sp { flex: 1; }
+  #always { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main><h1 id="title">One moment</h1><p class="where" id="where"></p><pre id="detail" hidden tabindex="0"></pre><p class="note" id="more" hidden>There is more. Scroll to read all of it.</p><p class="note" id="note"></p></main>
+<footer><button class="btn" id="deny" type="button">Deny</button><span class="sp"></span><button class="btn" id="always" type="button" hidden>Always allow in this folder</button><button class="btn cta" id="once" type="button" disabled>Allow once</button></footer>
+<script>
+  const call = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args), $ = id => document.getElementById(id);
+  let id = null;
+  call('desk_question').then(q => {
+    if (!q) { $('title').textContent = 'Nothing to answer'; return; }
+    id = q.id; document.documentElement.classList.toggle('night', q.night);
+    $('title').textContent = `${q.title}?`;
+    $('where').textContent = q.to ? '' : q.path;
+    const d = $('detail'); d.hidden = !q.detail;
+    // Before and after: one line each, coloured by its first character. Anything else as it is.
+    if (q.replaces) d.append(...q.detail.split('\n').filter(l => !/^(---|\+\+\+) /.test(l)).map(l => { const e = document.createElement('span'); e.className = l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : 'h'; if (l[0] === ' ') e.className = ''; if (!e.className) e.style.display = 'block'; e.textContent = l.startsWith('@@') ? '…' : l || ' '; return e; }));
+    else d.textContent = q.detail;
+    $('note').textContent = q.kind === 'run' ? (q.sandboxed ? `It can only change files inside ${q.path}.` : 'On Windows nothing holds a command to one folder. Allow it only if you know what it does.') : q.replaces ? 'The version it has now is kept.' : q.kind === 'change' ? 'Nothing that is there is written over.' : q.kind === 'delete' ? 'You can put it back from there.' : '';
+    $('always').textContent = q.kind === 'run' ? 'Always allow this command here' : `Always allow in ${q.folder}`;
+    $('always').hidden = !q.may_always; $('always').title = q.kind === 'run' ? `In ${q.in}. You can take it back in Computer access.` : `In ${q.in} and the folders inside it. You can take it back in Computer access.`;
+    // Nobody should allow what they haven't seen: say so while part of it is out of view.
+    const more = () => { $('more').hidden = d.hidden || d.scrollHeight - d.scrollTop - d.clientHeight < 6; };
+    d.onscroll = more; addEventListener('resize', more); requestAnimationFrame(more);
+    // A press meant for something else must not land here as a yes.
+    $('always').disabled = true; setTimeout(() => { $('once').disabled = $('always').disabled = false; }, 700);
+  }).catch(e => { $('title').textContent = String(e); });
+  const say = a => () => { for (const b of document.querySelectorAll('button')) b.disabled = true; call('desk_answer', { id, answer: a }).catch(e => { $('note').textContent = String(e); }); };
+  $('once').onclick = say('once'); $('always').onclick = say('always'); $('deny').onclick = say('deny');
+  addEventListener('keydown', e => { if (e.key === 'Escape' && id) say('deny')(); });
+</script>
+</body>
+</html>

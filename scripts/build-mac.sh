@@ -23,9 +23,9 @@ VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 B="src-tauri/target/universal-apple-darwin/release/bundle"
 OUT="dist-installers/$VER"
 mkdir -p "$OUT"
-cp "$B/dmg/Service Road_${VER}_universal.dmg" "$OUT/Service.Road_${VER}_universal.dmg"
+cp "$B/dmg/OSMOSIS_${VER}_universal.dmg" "$OUT/OSMOSIS_${VER}_universal.dmg"
 if [ "$UPDATES" = true ]; then
-  cp "$B/macos/Service Road.app.tar.gz" "$OUT/Service.Road_${VER}_universal.app.tar.gz"
-  cp "$B/macos/Service Road.app.tar.gz.sig" "$OUT/Service.Road_${VER}_universal.app.tar.gz.sig"
+  cp "$B/macos/OSMOSIS.app.tar.gz" "$OUT/OSMOSIS_${VER}_universal.app.tar.gz"
+  cp "$B/macos/OSMOSIS.app.tar.gz.sig" "$OUT/OSMOSIS_${VER}_universal.app.tar.gz.sig"
 fi
 echo "Mac release files in $OUT"

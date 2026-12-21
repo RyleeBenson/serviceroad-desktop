@@ -212,3 +212,21 @@ fn writes_a_new_csv_safely() {
     assert_eq!(file_write_csv(&f.policy, &f.shared.join("x.csv"), &rows), Err(Denied::ReadOnly));
     assert!(fs::read_dir(&f.docs).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".tmp")));
 }
+
+#[test]
+fn a_damaged_log_is_kept_and_a_new_one_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device.jsonl");
+    let mut q = AuditQueue::open(&path, "pc").unwrap();
+    q.append("file_read", serde_json::json!({ "n": 1 })).unwrap();
+    // Two writers with the same number, as 0.1.12 could write.
+    AuditQueue::open(&path, "pc").unwrap().append("file_read", serde_json::json!({ "n": 2 })).unwrap();
+    q.append("file_read", serde_json::json!({ "n": 3 })).unwrap();
+    assert!(matches!(verify(&path), Err(AuditError::Broken { .. })));
+    let before = std::fs::read(&path).unwrap();
+    AuditQueue::open_or_restart(&path, "pc").unwrap().append("file_read", serde_json::json!({ "n": 4 })).unwrap();
+    assert_eq!(verify(&path).unwrap().0, 2);
+    let kept = std::fs::read_dir(dir.path()).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("damaged")).unwrap();
+    assert_eq!(std::fs::read(kept.path()).unwrap(), before);
+    assert!(std::fs::read_to_string(&path).unwrap().lines().next().unwrap().contains("log_restarted"));
+}

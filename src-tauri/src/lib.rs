@@ -1,4 +1,4 @@
-//! Service Road desktop shell.
+//! OSMOSIS desktop shell (by Service Road).
 //!
 //! One native window that loads the Ops app (app.serviceroad.ca by
 //! default), plus the things a browser tab can't do well for a dispatcher:
@@ -18,7 +18,10 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+#[cfg(target_os = "macos")]
+mod new_name;
 mod computer;
+mod desk;
 #[cfg(target_os = "macos")]
 mod downloads;
 #[cfg(target_os = "macos")]
@@ -28,13 +31,20 @@ mod updates;
 
 use maps::MapsApp;
 
+/// The names people see. The app identifier, program name, update address and
+/// stored settings keep their Service Road names: changing those would cut
+/// installed copies off from updates and from their own data.
+pub(crate) const PRODUCT: &str = "OSMOSIS";
+/// The AI agent inside it: the one that opens files and asks before it acts.
+pub(crate) const AGENT: &str = "OSMO";
+
 const LIVE_URL: &str = "https://app.serviceroad.ca";
 /// Where Ops lived until 2026-12-17. Old links and bookmarks still work: the
 /// main window carries them to the same page on app.serviceroad.ca, and a
 /// session signed in here moves there once (carry_session).
 const OLD_LIVE_HOST: &str = "solutions.serviceroad.ca";
 const LIVE_HOST: &str = "app.serviceroad.ca";
-/// Northbound Field Services: the made-up demo company with sample data.
+/// Fairmeasure Instruments: the made-up demo company with sample data.
 const DEMO_URL: &str = "https://demo.serviceroad.ca/try";
 
 /// Hosts that run the Ops app itself: the Wire watcher runs on these (and on
@@ -138,12 +148,12 @@ fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures, sta
         // over this default, which suits a photo or a printable ticket.
         .inner_size(1100.0, 800.0)
         .window_features(features)
-        .title("Service Road")
+        .title(PRODUCT)
         .min_inner_size(480.0, 360.0)
         .theme(Some(if app.state::<Shell>().night.load(Ordering::Relaxed) { tauri::Theme::Dark } else { tauri::Theme::Light }))
         .disable_drag_drop_handler()
         .on_document_title_changed(|w, title| {
-            let _ = w.set_title(if title.trim().is_empty() { "Service Road" } else { &title });
+            let _ = w.set_title(if title.trim().is_empty() { PRODUCT } else { &title });
         })
         .on_navigation({
             let trip = trip.clone();
@@ -260,7 +270,7 @@ fn override_url() -> Option<Url> {
 
 /// Which Ops server to load: `--url <address>` on the command line, then the
 /// `SR_URL` environment variable, then the workspace picked in the tray menu
-/// (saved in the app's config folder), then the Northbound demo (fresh
+/// (saved in the app's config folder), then the demo company (fresh
 /// installs open the demo first).
 fn target_url(over: Option<&Url>, saved: Option<Workspace>) -> Url {
     over.cloned().unwrap_or_else(|| {
@@ -381,8 +391,8 @@ fn wire_signed_out(app: AppHandle) {
     let _ = app
         .notification()
         .builder()
-        .title("Signed out of Service Road")
-        .body("New-ticket alerts are paused. Open Service Road and sign in to turn them back on.")
+        .title(format!("Signed out of {PRODUCT}"))
+        .body(format!("New-ticket alerts are paused. Open {PRODUCT} and sign in to turn them back on."))
         .show();
 }
 
@@ -427,6 +437,12 @@ fn choose_workspace(app: AppHandle, workspace: String) {
 /// True for a page on the live workspace. Reaching it from the demo (a sign-in
 /// link, say) makes it the saved workspace, so the next start opens the
 /// company instead of dropping back into the demo.
+/// An Ops page: the ones the page commands are open to (capabilities/ops-remote.json).
+fn is_ops(u: &Url) -> bool {
+    let h = u.host_str().unwrap_or_default();
+    (u.scheme() == "https" && OPS_HOSTS.contains(&h)) || (u.scheme() == "http" && matches!(h, "localhost" | "127.0.0.1"))
+}
+
 fn is_live_page(u: &Url) -> bool {
     u.scheme() == "https" && u.host_str().is_some_and(|h| h == LIVE_HOST || h == OLD_LIVE_HOST)
 }
@@ -517,7 +533,7 @@ fn init_script(target: &Url, first_run: bool) -> String {
   // version and updater: 0.1.7 and later update themselves. A page that sees
   // __SR_DESKTOP__ without a version is on 0.1.6 or older and can offer the
   // download instead.
-  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true, computer: true }};
+  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true, computer: true, desk: true }};
   // Right-click: the browser's own menu (Back, Save as, Print) has no place in
   // the app. Keep it where it's useful: in text fields and on selected text,
   // for cut, copy and paste.
@@ -613,7 +629,21 @@ fn init_script(target: &Url, first_run: bool) -> String {
     )
 }
 
+/// Mac menu bar icons are one flat shape the system colours for light and dark
+/// bars; Windows shows the app icon.
+fn tray_icon(app: &AppHandle) -> tauri::image::Image<'static> {
+    #[cfg(target_os = "macos")]
+    if let Ok(i) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png")) {
+        return i;
+    }
+    app.default_window_icon().cloned().expect("app icon missing").to_owned()
+}
+
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    if new_name::take() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
@@ -628,7 +658,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(computer::Grant::default())
-        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page, computer::computer_pick, computer::computer_read])
+        .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page, computer::computer_pick, computer::computer_read,
+            desk::desk_state, desk::desk_link, desk::desk_linked, desk::desk_open, desk::desk_scan, desk::desk_read, desk::desk_show,
+            desk::desk_view, desk::desk_pick, desk::desk_save, desk::desk_close, desk::desk_forget, desk::desk_unlink, desk::desk_question, desk::desk_answer])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
@@ -656,7 +688,7 @@ pub fn run() {
             // Mica backdrop behind it, light theme to match the Ops app.
             #[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(unused_mut))]
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Service Road")
+                .title(PRODUCT)
                 .inner_size(1600.0, 960.0)
                 // Small enough for a 1366x768 laptop, or 1920x1080 at 150%.
                 .min_inner_size(960.0, 600.0)
@@ -761,6 +793,9 @@ pub fn run() {
             }
             let _ = window.show();
 
+            // This computer, for Ops: carries on if it was linked (src/desk.rs).
+            desk::start(&handle);
+
             // Closing the window keeps the app in the tray so Wire
             // notifications keep coming. Quit from the tray menu.
             {
@@ -774,14 +809,14 @@ pub fn run() {
                         if !shell.told_about_tray.swap(true, Ordering::Relaxed) {
                             write_setting(&handle, "told-tray", "1");
                             let body = if cfg!(target_os = "macos") {
-                                "New tickets will still notify you. Quit from the Service Road icon in the menu bar."
+                                "New tickets will still notify you. Quit from the OSMOSIS icon in the menu bar."
                             } else {
-                                "New tickets will still notify you. Quit from the Service Road icon in the taskbar tray."
+                                "New tickets will still notify you. Quit from the OSMOSIS icon in the taskbar tray."
                             };
                             let _ = handle
                                 .notification()
                                 .builder()
-                                .title("Service Road is still running")
+                                .title(format!("{PRODUCT} is still running"))
                                 .body(body)
                                 .show();
                         }
@@ -833,24 +868,25 @@ pub fn run() {
             }
 
             // Tray icon and menu.
-            let open = MenuItem::with_id(app, "open", "Open Service Road", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", format!("Open {PRODUCT}"), true, None::<&str>)?;
             let notify = CheckMenuItem::with_id(app, "notify", "Notify me about new tickets", true, notify_on, None::<&str>)?;
             // With --url or SR_URL set, the address is fixed for this run and
             // a restart would land on it again, so the switch is greyed out.
             let ws_live = CheckMenuItem::with_id(app, "ws-live", "My workspace (app.serviceroad.ca)", can_switch, can_switch && !on_demo, None::<&str>)?;
-            let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Northbound demo (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
+            let ws_demo = CheckMenuItem::with_id(app, "ws-demo", "Demo company (sample data)", can_switch, can_switch && on_demo, None::<&str>)?;
             let apple_label = if cfg!(target_os = "macos") { "Open maps in Apple Maps" } else { "Open maps in Apple Maps (web)" };
             let maps_apple = CheckMenuItem::with_id(app, "maps-apple", apple_label, true, maps_app == MapsApp::Apple, None::<&str>)?;
             let maps_google = CheckMenuItem::with_id(app, "maps-google", "Open maps in Google Maps", true, maps_app == MapsApp::Google, None::<&str>)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
             let update = updates::menu_item(app.handle())?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Service Road", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", format!("Quit {PRODUCT}"), true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let sep4 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &update, &sep3, &quit])?;
+            let access = MenuItem::with_id(app, "computer", "Computer access…", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &access, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &update, &sep3, &quit])?;
             updates::start(app.handle(), update.clone());
             let (ma, mg) = (maps_apple.clone(), maps_google.clone());
             let pick_maps = move |app: &AppHandle, m: MapsApp| {
@@ -863,14 +899,15 @@ pub fn run() {
 
             let notify_item = notify.clone();
             TrayIconBuilder::with_id("main")
-                .icon(app.default_window_icon().cloned().expect("app icon missing"))
-                .tooltip("Service Road")
+                .icon_templated(tray_icon(app.handle()))
+                .tooltip(PRODUCT)
                 .menu(&menu)
                 // Mac menu bar icons open their menu on click; on Windows a
                 // left click opens the window and a right click the menu.
                 .show_menu_on_left_click(cfg!(target_os = "macos"))
                 .on_menu_event(move |app, ev| match ev.id().as_ref() {
                     "open" => show_main(app),
+                    "computer" => drop(desk::show(app)),
                     "notify" => {
                         let on = notify_item.is_checked().unwrap_or(true);
                         app.state::<Shell>().notify.store(on, Ordering::Relaxed);
@@ -913,7 +950,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Service Road")
+        .expect("error while starting OSMOSIS")
         .run(|app, ev| {
             // Mac: clicking the Dock icon after closing the window brings it
             // back (the app keeps running so notifications keep coming).

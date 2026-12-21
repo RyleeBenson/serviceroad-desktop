@@ -17,7 +17,11 @@ fn main() {
     // app already downloaded and checked against the update key.
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "carry_session", "update_restart", "print_page", "computer_pick", "computer_read"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["wire_new", "wire_signed_out", "wire_signed_in", "page_theme", "choose_workspace", "carry_session", "update_restart", "print_page", "computer_pick", "computer_read",
+            // src/desk.rs. The page (ops-remote.json): link, a summary, open the app's window, read for setup what was opened.
+            "desk_state", "desk_link", "desk_linked", "desk_open", "desk_scan", "desk_read", "desk_show",
+            // Only the app's own two windows (computer-window.json, ask-window.json): grant, take back, allow, deny.
+            "desk_view", "desk_pick", "desk_save", "desk_close", "desk_forget", "desk_unlink", "desk_question", "desk_answer"])),
     )
     .expect("failed to run tauri-build");
 }

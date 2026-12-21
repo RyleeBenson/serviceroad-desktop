@@ -1,8 +1,8 @@
 {
   "name": "serviceroad-desktop",
   "private": true,
-  "version": "0.1.12",
-  "description": "Service Road dispatcher command center for Windows and macOS (Tauri 2 shell around the Ops app).",
+  "version": "0.2.0",
+  "description": "OSMOSIS by Service Road, for Windows and macOS (Tauri 2 shell around the web app).",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

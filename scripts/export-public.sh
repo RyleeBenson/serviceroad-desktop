@@ -27,5 +27,5 @@ git init -q -b main
 git add -A
 GIT_AUTHOR_NAME="Service Road" GIT_AUTHOR_EMAIL="noreply@serviceroad.ca" \
 GIT_COMMITTER_NAME="Service Road" GIT_COMMITTER_EMAIL="noreply@serviceroad.ca" \
-  git commit -q -m "Service Road desktop $(node -p "require('./package.json').version")"
+  git commit -q -m "OSMOSIS desktop $(node -p "require('./package.json').version")"
 echo "Public tree ready at $(pwd) (one commit, no remote)."

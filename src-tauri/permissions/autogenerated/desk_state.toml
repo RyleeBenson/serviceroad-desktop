@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desk-state"
+description = "Enables the desk_state command without any pre-configured scope."
+commands.allow = ["desk_state"]
+
+[[permission]]
+identifier = "deny-desk-state"
+description = "Denies the desk_state command without any pre-configured scope."
+commands.deny = ["desk_state"]

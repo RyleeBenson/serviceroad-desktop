@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer access</title>
+<link rel="stylesheet" href="access.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  main { flex: 1; overflow: auto; padding: 32px 36px 28px; }
+  .in { max-width: 720px; margin: 0 auto; }
+  .sub { margin-top: 8px; color: var(--muted); max-width: 58ch; }
+  section { margin-top: 26px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .opt { position: relative; display: block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 15px; cursor: pointer; transition: border-color 180ms cubic-bezier(.22,1,.36,1), background 180ms cubic-bezier(.22,1,.36,1), box-shadow 180ms cubic-bezier(.22,1,.36,1); }
+  .opt input { position: absolute; opacity: 0; pointer-events: none; }
+  .opt:hover { border-color: var(--muted); }
+  .opt:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--pick); }
+  .opt:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .opt:has(:disabled) { opacity: .5; cursor: default; }
+  .opt b { display: block; font-size: 16px; line-height: 1.3; }
+  .opt span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+  .opt svg { display: block; width: 30px; height: 30px; margin-bottom: 12px; color: var(--accent); }
+  .folders { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .row > .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .row select { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 13px; min-height: 32px; }
+  .add { width: 100%; text-align: left; background: none; border: 0; padding: 13px 14px; font-weight: 600; color: var(--accent); }
+  .add:hover { background: var(--well); }
+  .warn { margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--badbg); color: var(--ink); font-size: 13.5px; line-height: 1.5; border: 1px solid var(--bad); }
+  .facts { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .facts li { padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+  .facts b { color: var(--ink); font-weight: 600; }
+  footer { border-top: 1px solid var(--line); background: var(--card); padding: 14px 36px; }
+  footer .in { display: flex; align-items: center; gap: 12px; }
+  footer .msg { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.4; }
+  @media (max-width: 640px) { main { padding: 24px 20px; } footer { padding: 12px 20px; } .three { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main><div class="in">
+  <h1>What can OSMO open on this computer?</h1>
+  <p class="sub" id="sub">Nothing is searched until you press Open it up. Change or close it any time.</p>
+  <p class="err" id="trouble" role="status" hidden style="margin-top:10px"></p>
+
+  <section role="radiogroup" aria-labelledby="h-where">
+    <h2 id="h-where">Where it can look</h2>
+    <div class="two">
+      <label class="opt"><input type="radio" name="where" value="folders" checked>
+        <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5a2 2 0 0 1 2-2h6l2.6 3h10.4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-19a2 2 0 0 1-2-2z"/></svg>
+        <b>Folders I pick</b><span>Only what's inside them. Everything else stays shut.</span></label>
+      <label class="opt"><input type="radio" name="where" value="whole">
+        <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="6" width="19" height="13" rx="1.8"/><path d="M2.5 23.5h25"/></svg>
+        <b>The whole computer</b><span id="whole-say">Your files and any drive plugged in. System folders stay shut.</span></label>
+    </div>
+    <div class="folders" id="folders"><div id="rows"></div><button class="add" id="add" type="button">Add a folder</button></div>
+  </section>
+
+  <section role="radiogroup" aria-labelledby="h-level">
+    <h2 id="h-level">What it can do there</h2>
+    <div class="three">
+      <label class="opt"><input type="radio" name="level" value="look" checked><b>Look only</b><span>Find and read files. Nothing is changed.</span></label>
+      <label class="opt"><input type="radio" name="level" value="change"><b>Look and change</b><span>Also make, edit, copy and move files. Earlier versions are kept.</span></label>
+      <label class="opt"><input type="radio" name="level" value="full"><b>Full access</b><span>Also delete to the <span id="bin" style="display:inline;margin:0">Trash</span> and run commands.</span></label>
+    </div>
+    <p class="small mute" id="cap" hidden style="margin-top:8px"></p>
+  </section>
+
+  <section id="asking" role="radiogroup" aria-labelledby="h-ask" hidden>
+    <h2 id="h-ask">Before it changes anything</h2>
+    <div class="two">
+      <label class="opt"><input type="radio" name="skip" value="no" checked><b>Ask me each time</b><span>You see the change first, then allow it or deny it.</span></label>
+      <label class="opt"><input type="radio" name="skip" value="yes"><b>Run without asking</b><span id="skip-say">It works on its own until you close the app.</span></label>
+    </div>
+    <div class="warn" id="warn" role="note" hidden></div>
+  </section>
+
+  <section>
+    <ul class="facts">
+      <li><b>Password and key files stay shut.</b> They are never opened, whatever you pick.</li>
+      <li><b>Your company can see the list.</b> Owners see which files were opened and changed, and what you allowed. Not what's inside.</li>
+      <li><b>What it reads goes to the AI to do the work.</b> The files aren't stored. The answers you get are kept for 30 days.</li>
+    </ul>
+  </section>
+
+  <section id="always" hidden><h2>You said always allow</h2><div class="folders" style="margin-top:0" id="always-rows"></div></section>
+  <p style="margin-top:16px" id="off" hidden><button class="link" id="unlink" type="button" style="margin-left:-6px">Unlink this computer</button></p>
+</div></main>
+<footer><div class="in"><p class="msg" id="msg" role="status"></p><button class="btn" id="cancel" type="button">Not now</button><button class="btn cta" id="save" type="button">Open it up</button></div></footer>
+<script>
+  const call = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  const $ = id => document.getElementById(id), all = n => [...document.querySelectorAll(`input[name=${n}]`)], val = n => all(n).find(x => x.checked).value, set = (n, v) => { const x = all(n).find(i => i.value === v); if (x && !x.disabled) x.checked = true; };
+  const RANK = { look: 0, change: 1, full: 2 }, NAME = { look: 'Look only', change: 'Look and change', full: 'Full access' }, KIND = { change: 'Make, change, copy and move files', delete: 'Delete files', run: 'Run' };
+  let V = null, folders = [], first = true;
+  const LOCKED = 'An owner has to allow this for you first.', WORDS = { whole: $('whole-say').textContent, skip: $('skip-say').textContent };
+
+  function rows() {
+    const box = $('rows'); box.replaceChildren();
+    for (const f of folders) {
+      const r = document.createElement('div'); r.className = 'row';
+      const n = document.createElement('span'); n.className = 'name'; n.textContent = f.name; n.title = f.path;
+      const s = document.createElement('select'); s.setAttribute('aria-label', `What it can do in ${f.name}`);
+      for (const k of Object.keys(RANK)) { const o = new Option(NAME[k], k); o.disabled = RANK[k] > RANK[V.limits.level ?? 'look']; s.add(o); }
+      s.value = f.level; s.onchange = () => { f.level = s.value; draw(); };
+      const x = document.createElement('button'); x.className = 'link'; x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', `Remove ${f.name}`); x.onclick = () => { folders = folders.filter(o => o !== f); rows(); draw(); };
+      r.append(n, s, x); box.append(r);
+    }
+    $('add').textContent = folders.length ? 'Add another folder' : 'Choose folders';
+  }
+  function draw() {
+    const whole = val('where') === 'whole', levels = [...(whole ? [val('level')] : []), ...folders.map(f => f.level)], top = Math.max(-1, ...levels.map(l => RANK[l]));
+    // With the whole computer open, picked folders still count: each keeps its own level.
+    $('folders').hidden = whole && !folders.length;
+    $('asking').hidden = top < 1;
+    const skip = val('skip') === 'yes' && top >= 1;
+    $('warn').hidden = !skip;
+    const where = whole ? 'anywhere on this computer' : folders.length === 1 ? `in ${folders[0].name}` : 'in the folders you picked';
+    $('warn').textContent = `It will ${top === 2 ? (V.sandboxed ? 'change files, delete them and run commands' : 'make, change and delete files') : 'make, change and move files'} ${where} without showing you first. A mistake, or a file written to trick it, could change or lose your work.${top === 2 && !V.sandboxed ? ' Commands still ask every time on Windows.' : ''}`;
+    $('save').textContent = V.chosen ? 'Save' : 'Open it up';
+    const none = !whole && !folders.length;
+    $('save').disabled = V.limits.level === null || (none && !V.chosen);
+    $('msg').textContent = V.limits.level === null ? '' : none ? (V.chosen ? 'Saving now closes everything.' : 'Choose a folder, or the whole computer.') : '';
+    $('msg').className = 'msg mute';
+  }
+  function fill(v) {
+    V = v; document.documentElement.classList.toggle('night', v.night);
+    $('bin').textContent = v.mac ? 'Trash' : 'Recycle Bin';
+    const most = v.limits.level;
+    for (const i of all('level')) i.disabled = most === null || RANK[i.value] > RANK[most];
+    all('where')[1].disabled = !v.limits.whole; $('whole-say').textContent = v.limits.whole ? WORDS.whole : LOCKED;
+    all('skip')[1].disabled = !v.limits.may_skip; $('skip-say').textContent = v.limits.may_skip ? WORDS.skip : LOCKED; if (!v.limits.may_skip) all('skip')[0].checked = true;
+    $('cap').hidden = most === 'full'; $('cap').textContent = most === null ? '' : `The most an owner lets you allow is ${NAME[most]}.`;
+    if (first) {
+      first = false; folders = v.folders.map(f => ({ ...f }));
+      set('where', v.whole ? 'whole' : 'folders'); set('level', v.whole ?? folders[0]?.level ?? 'look'); set('skip', v.skip ? 'yes' : 'no');
+      if (v.chosen) { $('sub').textContent = `${v.name}. Change it here and press Save.`; $('cancel').textContent = 'Close'; }
+    } else { if (!v.limits.whole) set('where', 'folders'); for (const f of folders) if (most !== null && RANK[f.level] > RANK[most]) f.level = most; if (most !== null && RANK[val('level')] > RANK[most]) set('level', most); }
+    const t = !v.linked ? 'This computer isn\'t linked to a workspace yet. In OSMOSIS, open Settings, then Computers.' : most === null ? 'An owner has turned computer access off for you.' : v.trouble; $('trouble').hidden = !t; $('trouble').textContent = t;
+    $('off').hidden = !v.linked;
+    $('always').hidden = !v.always.length; $('always-rows').replaceChildren(...v.always.map((a, i) => {
+      const r = document.createElement('div'); r.className = 'row'; const n = document.createElement('span'); n.className = 'name'; n.textContent = `${KIND[a.kind]}${a.command ? ` "${a.command}"` : ''} in ${a.in}`; n.title = n.textContent;
+      const x = document.createElement('button'); x.className = 'link'; x.type = 'button'; x.textContent = 'Ask me again'; x.onclick = () => call('desk_forget', { index: i }).then(load).catch(oops); r.append(n, x); return r; }));
+    rows(); draw();
+  }
+  const oops = e => { $('msg').textContent = String(e); $('msg').className = 'msg err'; };
+  const load = () => call('desk_view').then(fill).catch(oops);
+  async function pick() {
+    try {
+      const got = await call('desk_pick');
+      for (const g of got) if (!folders.some(f => f.path === g.path)) folders.push({ ...g, level: val('level') });
+      rows(); draw();
+    } catch (e) { oops(e); }
+  }
+  $('add').onclick = pick;
+  for (const i of all('where')) i.onchange = draw;
+  for (const i of all('level')) i.onchange = () => { for (const f of folders) f.level = i.value; rows(); draw(); };
+  for (const i of all('skip')) i.onchange = draw;
+  $('cancel').onclick = () => call('desk_close').catch(oops);
+  $('unlink').onclick = () => { const b = $('unlink'); if (b.dataset.sure) return call('desk_unlink').catch(oops); b.dataset.sure = '1'; b.textContent = 'Press again to unlink. Everything here closes.'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Unlink this computer'; }, 6000); };
+  $('save').onclick = async () => {
+    const b = $('save'); b.disabled = true;
+    try { await call('desk_save', { picked: { folders: folders.map(f => ({ root: f.path, level: f.level })), whole: val('where') === 'whole' ? val('level') : null, skip: val('skip') === 'yes' && !$('asking').hidden } }); }
+    catch (e) { b.disabled = false; oops(e); }
+  };
+  load();
+  // The owner changed a limit, or took this computer off, while this was open.
+  setInterval(() => call('desk_view').then(v => { if (JSON.stringify([v.limits, v.linked, v.trouble]) !== JSON.stringify([V?.limits, V?.linked, V?.trouble])) fill(v); }).catch(() => {}), 3000);
+</script>
+</body>
+</html>

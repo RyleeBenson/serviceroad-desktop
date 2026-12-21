@@ -1,0 +1,23 @@
+/* The app's own windows: Computer access and the allow or deny question. OSMOSIS colours, light and dark
+   (31-brand/logos/osmosis/README.md). System type, like the rest of a native app. */
+:root { --bg: #F1F3F8; --card: #FFFFFF; --well: #E4E8F3; --ink: #0C1238; --muted: #4C5479; --line: #D5DAEA; --accent: #1B2FC4; --pick: #EDF0FD; --cta: #1B2FC4; --on-cta: #FFFFFF; --bad: #B3261E; --badbg: #FCEEEC; color-scheme: light; }
+.night { --bg: #090B1A; --card: #12152A; --well: #060814; --ink: #EEF0FA; --muted: #A3A9CC; --line: #2A2F52; --accent: #9DA9FF; --pick: #1A1F40; --cta: #9DA9FF; --on-cta: #0C1238; --bad: #FF8A7A; --badbg: #2A1513; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; -webkit-user-select: none; }
+h1 { font-size: 27px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--muted); }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 9px 16px; font-weight: 600; min-height: 40px; transition: background 180ms cubic-bezier(.22,1,.36,1), border-color 180ms cubic-bezier(.22,1,.36,1); }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.cta { background: var(--cta); border-color: var(--cta); color: var(--on-cta); }
+.btn.cta:hover:not(:disabled) { filter: brightness(1.05); }
+.btn:disabled { opacity: .45; cursor: default; }
+.link { background: none; border: 0; padding: 4px 6px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
+.small { font-size: 13px; } .mute { color: var(--muted); }
+.err { color: var(--bad); font-size: 13.5px; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

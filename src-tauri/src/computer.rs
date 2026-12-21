@@ -35,11 +35,25 @@ pub struct Picked {
     truncated: bool,
 }
 
-fn audit(app: &AppHandle, kind: &str, data: serde_json::Value) -> Result<(), String> {
+/// The one log this app writes. Setup reads several files at once: two writers that each opened the file would give
+/// their lines the same number and break the chain.
+static LOG: std::sync::Mutex<Option<AuditQueue>> = std::sync::Mutex::new(None);
+
+pub fn audit(app: &AppHandle, kind: &str, data: serde_json::Value) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| format!("The app's data folder is missing: {e}"))?;
+    write_log(&LOG, &dir.join("audit").join("device.jsonl"), kind, data)
+}
+
+fn write_log(log: &std::sync::Mutex<Option<AuditQueue>>, path: &std::path::Path, kind: &str, data: serde_json::Value) -> Result<(), String> {
     let device = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "this computer".into());
-    let mut q = AuditQueue::open(&dir.join("audit").join("device.jsonl"), &device).map_err(|e| format!("The action log on this computer can't be opened: {e}"))?;
-    q.append(kind, data).map_err(|e| format!("The action log on this computer can't be written: {e}"))?;
+    let mut held = log.lock().unwrap_or_else(|e| e.into_inner());
+    if held.is_none() || !path.exists() {
+        *held = Some(AuditQueue::open_or_restart(path, &device).map_err(|e| format!("The action log on this computer can't be opened: {e}"))?);
+    }
+    if let Err(e) = held.as_mut().expect("opened above").append(kind, data) {
+        *held = None; // read it again from the disk next time
+        return Err(format!("The action log on this computer can't be written: {e}"));
+    }
     Ok(())
 }
 
@@ -55,7 +69,7 @@ pub async fn computer_pick(app: AppHandle, grant: State<'_, Grant>) -> Result<Op
         Some(p) => Some(p),
         None => {
             let (tx, rx) = tokio::sync::oneshot::channel();
-            let mut d = app.dialog().file().set_title("Choose the folder Ops may look through");
+            let mut d = app.dialog().file().set_title("Choose the folder OSMO may look through");
             if let Some(w) = app.get_webview_window("main") {
                 d = d.set_parent(&w);
             }
@@ -101,4 +115,23 @@ pub fn computer_read(app: AppHandle, grant: State<'_, Grant>, rel: String) -> Re
 
 fn dirs_home() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from)
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn files_read_at_the_same_time_keep_one_unbroken_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit/device.jsonl");
+        let log = std::sync::Mutex::new(None);
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                let (log, path) = (&log, &path);
+                s.spawn(move || (0..25).for_each(|n| write_log(log, path, "file_read", serde_json::json!({ "t": t, "n": n })).unwrap()));
+            }
+        });
+        assert_eq!(sr_agent::audit::verify(&path).unwrap().0, 200);
+    }
 }

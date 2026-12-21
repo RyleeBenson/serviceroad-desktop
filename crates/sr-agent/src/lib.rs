@@ -8,9 +8,12 @@
 //! Nothing here talks to the network or a model.
 
 pub mod audit;
+pub mod command;
+pub mod desk;
 pub mod paths;
 pub mod policy;
 pub mod scan;
+pub mod secrets;
 pub mod tools;
 
 pub use paths::{check, Checked, Denied, Want};

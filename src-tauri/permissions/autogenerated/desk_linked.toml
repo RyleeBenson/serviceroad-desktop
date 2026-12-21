@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desk-linked"
+description = "Enables the desk_linked command without any pre-configured scope."
+commands.allow = ["desk_linked"]
+
+[[permission]]
+identifier = "deny-desk-linked"
+description = "Denies the desk_linked command without any pre-configured scope."
+commands.deny = ["desk_linked"]

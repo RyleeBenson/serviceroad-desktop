@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Service Road",
-  "version": "0.1.12",
+  "productName": "OSMOSIS",
+  "version": "0.2.0",
   "identifier": "ca.serviceroad.desktop",
   "build": {
     "frontendDist": "../src"
@@ -22,8 +22,8 @@
     "publisher": "Service Road",
     "copyright": "Service Road",
     "category": "Business",
-    "shortDescription": "Dispatcher command center",
-    "longDescription": "Service Road dispatcher command center: the Lineup, the Wire, Standby and Ops Chat in a native window, with tray and new-ticket notifications.",
+    "shortDescription": "OSMOSIS by Service Road",
+    "longDescription": "OSMOSIS, by Service Road: your company workspace and OSMO, its AI agent, in a native window, with notifications, a tray or menu bar icon, and access to the files on this computer that you choose to open.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -39,12 +39,13 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": false,
-        "startMenuFolder": "Service Road",
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/nsis-header.bmp",
-        "sidebarImage": "installer/nsis-sidebar.bmp"
+        "sidebarImage": "installer/nsis-sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh"
       },
       "wix": {
+        "upgradeCode": "d4675ce1-e6c5-5196-bf09-30b315097e61",
         "bannerPath": "installer/wix-banner.bmp",
         "dialogImagePath": "installer/wix-dialog.bmp"
       }

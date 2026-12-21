@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "computer-window",
+  "description": "The app's own Computer access window (a page inside the app, never the Ops site): see and change what is open on this computer.",
+  "windows": [
+    "computer"
+  ],
+  "permissions": [
+    "allow-desk-view",
+    "allow-desk-pick",
+    "allow-desk-save",
+    "allow-desk-close",
+    "allow-desk-forget",
+    "allow-desk-unlink"
+  ]
+}

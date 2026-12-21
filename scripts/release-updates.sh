@@ -11,12 +11,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VER="${1:?version, e.g. 0.1.7}"
-NOTES="${2:-Service Road $VER. See the release notes on GitHub.}"
+NOTES="${2:-OSMOSIS $VER. See the release notes on GitHub.}"
 BASE="${3:-https://github.com/RyleeBenson/serviceroad-desktop/releases/download/v$VER}"
 DIR="dist-installers/$VER"
-MAC="$DIR/Service.Road_${VER}_universal.app.tar.gz"
-EXE="$DIR/Service.Road_${VER}_x64-setup.exe"
-MSI="$DIR/Service.Road_${VER}_x64_en-US.msi"
+MAC="$DIR/OSMOSIS_${VER}_universal.app.tar.gz"
+EXE="$DIR/OSMOSIS_${VER}_x64-setup.exe"
+MSI="$DIR/OSMOSIS_${VER}_x64_en-US.msi"
 [ -f "$MAC" ] && [ -f "$MAC.sig" ] || { echo "Missing $MAC(.sig): run scripts/build-mac.sh first." >&2; exit 1; }
 [ -f "$EXE" ] || { echo "Missing $EXE: run npm run build:win and copy the installers into $DIR." >&2; exit 1; }
 source scripts/updater-key.sh

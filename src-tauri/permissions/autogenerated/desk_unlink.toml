@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desk-unlink"
+description = "Enables the desk_unlink command without any pre-configured scope."
+commands.allow = ["desk_unlink"]
+
+[[permission]]
+identifier = "deny-desk-unlink"
+description = "Denies the desk_unlink command without any pre-configured scope."
+commands.deny = ["desk_unlink"]
