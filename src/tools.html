@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local tools</title>
+<link rel="stylesheet" href="access.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  main { flex: 1; overflow: auto; padding: 32px 36px 28px; }
+  .in { max-width: 720px; margin: 0 auto; }
+  .sub { margin-top: 8px; color: var(--muted); max-width: 60ch; }
+  section { margin-top: 26px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .srv { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .srv:last-child { border-bottom: 0; }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .top .who { flex: 1; min-width: 0; }
+  .top b { display: block; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+  .top .st { font-size: 13px; color: var(--muted); }
+  .cmd { margin: 12px 0 0; padding: 10px 12px; max-height: 180px; overflow: auto; background: var(--well); border-radius: 8px; font: 12.5px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .open { margin-top: 4px; }
+  .open p { margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+  .acts .sp { flex: 1; }
+  .why { margin-top: 10px; font-size: 13.5px; line-height: 1.5; color: var(--bad); overflow-wrap: anywhere; }
+  .al { display: flex; align-items: center; gap: 10px; font-size: 13.5px; padding-top: 8px; }
+  .al span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .empty { padding: 18px 16px; font-size: 14px; color: var(--muted); }
+  .ways { display: flex; flex-wrap: wrap; gap: 10px; }
+  label.f { display: block; margin-top: 14px; font-size: 13.5px; font-weight: 600; }
+  label.f small, .hint { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=password] { width: 100%; min-height: 40px; margin-top: 6px; padding: 8px 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: text; -webkit-user-select: text; }
+  .mono { font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .set { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+  form { padding: 4px 16px 16px; }
+  .pick { display: flex; gap: 12px; align-items: flex-start; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+  .pick input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .pick > div { flex: 1; min-width: 0; }
+  .pick .cmd { margin-top: 8px; max-height: 96px; }
+  footer { border-top: 1px solid var(--line); background: var(--card); padding: 14px 36px; }
+  footer .in { display: flex; align-items: center; gap: 12px; }
+  footer .msg { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  @media (max-width: 640px) { main { padding: 24px 20px; } footer { padding: 12px 20px; } .set { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main><div class="in">
+  <h1>Local tools</h1>
+  <p class="sub">Tool servers (MCP) that run on this computer. Only you can use these, in OSMO, while this app is open. Your company's owner decides how far OSMO may go in each one.</p>
+  <p class="err" id="trouble" role="status" hidden style="margin-top:10px"></p>
+  <section><div class="box" id="list"></div></section>
+  <section id="ways"><h2>Add one</h2><div class="ways">
+    <button class="btn" id="new" type="button">Add a server</button>
+    <button class="btn" data-from="claude" type="button">Import from Claude Desktop</button>
+    <button class="btn" data-from="cursor" type="button">Import from Cursor</button>
+    <button class="btn" data-from="project" type="button">Import from a Cursor project</button></div>
+    <p class="hint" style="margin-top:10px">Importing reads that app's settings file once, when you press it, and shows you what it found. Nothing is turned on.</p></section>
+  <section id="found" hidden><h2 id="found-h"></h2><div class="box"><div id="found-rows"></div><div class="acts" style="margin:0;padding:12px 16px"><button class="btn cta" id="take" type="button">Add</button><button class="btn" id="leave" type="button">Cancel</button></div></div></section>
+  <section id="add" hidden><h2>Add a server</h2><div class="box"><form id="form" autocomplete="off">
+    <label class="f">Name<input type="text" id="f-name" maxlength="40"></label>
+    <label class="f">Program<small id="run-say"></small><input type="text" class="mono" id="f-cmd" spellcheck="false" autocapitalize="off" autocorrect="off"></label>
+    <label class="f">Arguments<small>As you would type them after the program. Put quotes around anything with a space. Don't put a key or password here: use a setting.</small><input type="text" class="mono" id="f-args" spellcheck="false" autocapitalize="off" autocorrect="off"></label>
+    <div id="sets"></div>
+    <p style="margin-top:10px"><button class="link" id="more-set" type="button" style="margin-left:-6px">Add a setting, like a key or a token</button></p>
+    <p class="hint" id="kept"></p>
+    <div class="acts"><button class="btn cta" type="submit">Add</button><button class="btn" id="stop-add" type="button">Cancel</button></div>
+  </form></div></section>
+</div></main>
+<footer><div class="in"><p class="msg" id="msg" role="status"></p><button class="btn" id="close" type="button">Close</button></div></footer>
+<script>
+  const call = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args), $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const btn = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
+  let V = null, open = null, busy = null;
+  const say = (t, bad) => { $('msg').textContent = t; $('msg').className = bad ? 'msg err' : 'msg mute'; }, oops = e => say(String(e), true);
+  const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const load = () => call('tools_view').then(draw).catch(oops);
+  async function run(key, fn, done) { busy = key; say(''); draw(V); try { await fn(); say(done ?? ''); } catch (e) { oops(e); } busy = null; await load(); }
+
+  function server(s) {
+    const d = el('div', 'srv'), top = el('div', 'top'), who = el('div', 'who'), working = busy === s.key || V.busy === s.key;
+    who.append(el('b', '', s.name), el('span', 'st', working ? 'Working on it. The first start can take a minute.' : s.on ? `On. ${many(s.count, 'tool')}.` : 'Off'));
+    top.append(who);
+    const it = open === s.key;
+    if (s.on) top.append(btn('Turn off', 'btn', () => run(s.key, () => call('tools_switch', { key: s.key, on: false, print: '' }))));
+    else if (!it) top.append(btn('Turn on…', 'btn', () => { open = s.key; draw(V); }));
+    top.append(btn(it ? 'Hide' : 'Details', 'link', () => { open = it ? null : s.key; draw(V); }));
+    top.lastChild.setAttribute('aria-expanded', it);
+    top.querySelectorAll('button').forEach(b => { b.disabled = !!busy; b.setAttribute('aria-label', `${b.textContent.replace('…', '')} ${s.name}`); });
+    d.append(top);
+    const why = s.on ? '' : s.blocked || s.missing || s.why;
+    if (why) d.append(el('p', 'why', why));
+    if (!it) return d;
+    const o = el('div', 'open'); o.append(el('pre', 'cmd', s.line));
+    if (s.env.length) o.append(el('p', 'mute', `It gets ${s.env.length === 1 ? 'this setting' : 'these settings'} from you: ${s.env.join(', ')}. The values stay on this computer.`));
+    if (!s.on) o.append(el('p', '', 'Turning it on runs this command. It can do anything you can do on this computer, so turn on only what you trust. OSMOSIS then sends your workspace the server\'s name and its list of tools.'));
+    for (const t of s.always) { const r = el('div', 'al'); r.append(el('span', '', `You said always allow ${t}.`), btn('Ask me again', 'link', () => run(s.key, () => call('tools_forget', { key: s.key, tool: t })))); o.append(r); }
+    const a = el('div', 'acts');
+    if (!s.on) { const b = btn(working ? 'Starting…' : 'Turn on', 'btn cta', () => run(s.key, () => call('tools_switch', { key: s.key, on: true, print: s.print }), `${s.name} is on.`)); b.disabled = !!busy || !!s.blocked || !!s.missing || !V.linked || V.off; a.append(b); }
+    a.append(el('span', 'sp'));
+    const rm = btn('Remove', 'link', () => { if (rm.dataset.sure) { open = null; return run(s.key, () => call('tools_remove', { key: s.key }), `${s.name} is removed.`); } rm.dataset.sure = '1'; rm.textContent = 'Press again to remove it and its settings'; }); rm.disabled = !!busy;
+    a.append(rm); o.append(a); d.append(o); return d;
+  }
+  function draw(v) {
+    V = v; document.documentElement.classList.toggle('night', v.night);
+    const t = !v.linked ? 'This computer isn\'t linked to a workspace yet. In OSMOSIS, open Settings, then Computers.' : v.off ? 'Your company\'s owner has turned computer access off for you, so OSMO can\'t use these.' : v.trouble;
+    $('trouble').hidden = !t; $('trouble').textContent = t;
+    $('list').replaceChildren(...(v.servers.length ? v.servers.map(server) : [el('p', 'empty', 'Nothing here yet.')]));
+    $('run-say').textContent = `The full path of the program, or one of these: ${v.runners.join(', ')}.`;
+    $('kept').textContent = v.mac ? 'Values are kept in your Mac\'s Keychain and never leave this computer.' : 'Values are kept locked to your Windows sign-in and never leave this computer.';
+  }
+  const only = id => { for (const x of ['ways', 'found', 'add']) $(x).hidden = x !== id; if (id !== 'ways') $(id).scrollIntoView({ block: 'nearest' }); };
+  function setting() {
+    const r = el('div', 'set'), n = el('label', 'f', 'Setting name'), w = el('label', 'f', 'Value'), a = el('input', 'mono'), b = el('input', 'mono');
+    a.type = 'text'; b.type = 'password'; a.spellcheck = false; a.autocapitalize = 'off'; b.autocomplete = 'new-password'; n.append(a); w.append(b);
+    r.append(n, w, btn('Remove', 'link', () => r.remove())); $('sets').append(r); a.focus();
+  }
+  $('more-set').onclick = setting;
+  $('new').onclick = () => { say(''); $('form').reset(); $('sets').replaceChildren(); only('add'); $('f-name').focus(); };
+  $('stop-add').onclick = () => { $('form').reset(); $('sets').replaceChildren(); say(''); only('ways'); };
+  $('form').onsubmit = async e => {
+    e.preventDefault(); const b = e.submitter ?? $('form').querySelector('[type=submit]'); b.disabled = true; say('');
+    try {
+      open = await call('tools_add', { new: { name: $('f-name').value, command: $('f-cmd').value, args: $('f-args').value, env: [...$('sets').children].map(r => [...r.querySelectorAll('input')].map(i => i.value)) } });
+      $('form').reset(); $('sets').replaceChildren(); only('ways'); say('Added. Read the command, then turn it on.'); await load();
+    } catch (x) { oops(x); }
+    b.disabled = false;
+  };
+  for (const b of document.querySelectorAll('[data-from]')) b.onclick = async () => {
+    say(''); let f; try { f = await call('tools_find', { from: b.dataset.from }); } catch (e) { return oops(e); }
+    if (!f) return;
+    if (!f.rows.length) return say(`No tool servers were found in ${f.from}.`);
+    $('found-h').textContent = `Found in ${f.from}`;
+    $('found-rows').replaceChildren(...f.rows.map((r, i) => {
+      const l = el('label', 'pick'), c = el('input'), t = el('div'); c.type = 'checkbox'; c.value = i; c.disabled = !!r.no; c.onchange = count;
+      t.append(el('b', '', r.name)); if (r.line) t.append(el('pre', 'cmd', r.line));
+      if (r.env.length) t.append(el('p', 'small mute', `Settings it brings: ${r.env.join(', ')}. The values stay on this computer.`));
+      if (r.no) t.append(el('p', 'why', r.no)); l.append(c, t); return l; }));
+    count(); only('found');
+  };
+  const picks = () => [...$('found-rows').querySelectorAll(':checked')].map(c => +c.value);
+  function count() { const n = picks().length; $('take').disabled = !n; $('take').textContent = n ? `Add ${many(n, 'server')}` : 'Add'; }
+  $('leave').onclick = () => { $('found-rows').replaceChildren(); only('ways'); };
+  $('take').onclick = async () => { $('take').disabled = true; try { const n = await call('tools_import', { picks: picks() }); say(`${many(n, 'server')} added, all off. Turn on the ones you want.`); } catch (e) { oops(e); } $('leave').onclick(); await load(); };
+  $('close').onclick = () => call('tools_close').catch(oops);
+  load();
+  // An owner's change, or a server turned off by the app, while this is open. Redrawn only when something moved.
+  setInterval(() => { if (!busy) call('tools_view').then(v => { if (!busy && JSON.stringify(v) !== JSON.stringify(V)) { say(''); draw(v); } }).catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

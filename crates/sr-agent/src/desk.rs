@@ -386,6 +386,15 @@ impl Desk {
         Ok((root, level.min(most)))
     }
 
+    /// May OSMO change this real path as things are set now?
+    pub fn may_change(&self, p: &Path) -> bool {
+        self.cover(p).is_ok_and(|(_, l)| l >= Level::Change)
+    }
+    /// Is any folder inside `dir` open for changes, even when `dir` itself isn't?
+    pub fn may_change_inside(&self, dir: &Path) -> bool {
+        self.rules.folders.iter().filter_map(|f| canonical(&f.root).ok()).any(|r| norm_starts_with(&r, dir) && self.may_change(&r))
+    }
+
     fn need(&self, p: &Path, want: Level) -> Result<PathBuf, Denied> {
         let (root, have) = self.cover(p)?;
         if have < want {

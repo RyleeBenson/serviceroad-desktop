@@ -21,7 +21,9 @@ fn main() {
             // src/desk.rs. The page (ops-remote.json): link, a summary, open the app's window, read for setup what was opened.
             "desk_state", "desk_link", "desk_linked", "desk_open", "desk_scan", "desk_read", "desk_show",
             // Only the app's own two windows (computer-window.json, ask-window.json): grant, take back, allow, deny.
-            "desk_view", "desk_pick", "desk_save", "desk_close", "desk_forget", "desk_unlink", "desk_question", "desk_answer"])),
+            "desk_view", "desk_pick", "desk_save", "desk_close", "desk_forget", "desk_unlink", "desk_question", "desk_answer",
+            // src/local_tools.rs. Only the app's own Local tools window (tools-window.json). tools_open only shows that window.
+            "tools_open", "tools_view", "tools_find", "tools_import", "tools_add", "tools_switch", "tools_remove", "tools_forget", "tools_close"])),
     )
     .expect("failed to run tauri-build");
 }

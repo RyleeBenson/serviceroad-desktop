@@ -85,7 +85,8 @@
   </section>
 
   <section id="always" hidden><h2>You said always allow</h2><div class="folders" style="margin-top:0" id="always-rows"></div></section>
-  <p style="margin-top:16px" id="off" hidden><button class="link" id="unlink" type="button" style="margin-left:-6px">Unlink this computer</button></p>
+  <p style="margin-top:16px"><button class="link" id="tools" type="button" style="margin-left:-6px">Local tools: let OSMO use tool servers on this computer</button></p>
+  <p style="margin-top:4px" id="off" hidden><button class="link" id="unlink" type="button" style="margin-left:-6px">Unlink this computer</button></p>
 </div></main>
 <footer><div class="in"><p class="msg" id="msg" role="status"></p><button class="btn" id="cancel" type="button">Not now</button><button class="btn cta" id="save" type="button">Open it up</button></div></footer>
 <script>
@@ -157,6 +158,7 @@
   for (const i of all('level')) i.onchange = () => { for (const f of folders) f.level = i.value; rows(); draw(); };
   for (const i of all('skip')) i.onchange = draw;
   $('cancel').onclick = () => call('desk_close').catch(oops);
+  $('tools').onclick = () => call('tools_open').catch(oops);
   $('unlink').onclick = () => { const b = $('unlink'); if (b.dataset.sure) return call('desk_unlink').catch(oops); b.dataset.sure = '1'; b.textContent = 'Press again to unlink. Everything here closes.'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Unlink this computer'; }, 6000); };
   $('save').onclick = async () => {
     const b = $('save'); b.disabled = true;

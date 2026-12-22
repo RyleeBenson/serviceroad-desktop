@@ -11,6 +11,7 @@
     "allow-desk-save",
     "allow-desk-close",
     "allow-desk-forget",
-    "allow-desk-unlink"
+    "allow-desk-unlink",
+    "allow-tools-open"
   ]
 }

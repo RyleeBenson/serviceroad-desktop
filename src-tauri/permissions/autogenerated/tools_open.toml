@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tools-open"
+description = "Enables the tools_open command without any pre-configured scope."
+commands.allow = ["tools_open"]
+
+[[permission]]
+identifier = "deny-tools-open"
+description = "Denies the tools_open command without any pre-configured scope."
+commands.deny = ["tools_open"]

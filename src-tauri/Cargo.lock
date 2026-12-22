@@ -3416,15 +3416,17 @@ dependencies = [
 
 [[package]]
 name = "serviceroad-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.23.1",
  "block2",
  "getrandom 0.4.3",
+ "libc",
  "objc2",
  "objc2-foundation",
  "reqwest",
  "rustls",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",
@@ -3439,6 +3441,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4308,6 +4311,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

@@ -22,6 +22,9 @@ use url::Url;
 mod new_name;
 mod computer;
 mod desk;
+mod keep;
+mod local_tools;
+mod mcp;
 #[cfg(target_os = "macos")]
 mod downloads;
 #[cfg(target_os = "macos")]
@@ -660,7 +663,8 @@ pub fn run() {
         .manage(computer::Grant::default())
         .invoke_handler(tauri::generate_handler![wire_new, wire_signed_out, wire_signed_in, page_theme, choose_workspace, carry_session, updates::update_restart, print_page, computer::computer_pick, computer::computer_read,
             desk::desk_state, desk::desk_link, desk::desk_linked, desk::desk_open, desk::desk_scan, desk::desk_read, desk::desk_show,
-            desk::desk_view, desk::desk_pick, desk::desk_save, desk::desk_close, desk::desk_forget, desk::desk_unlink, desk::desk_question, desk::desk_answer])
+            desk::desk_view, desk::desk_pick, desk::desk_save, desk::desk_close, desk::desk_forget, desk::desk_unlink, desk::desk_question, desk::desk_answer,
+            local_tools::tools_open, local_tools::tools_view, local_tools::tools_find, local_tools::tools_import, local_tools::tools_add, local_tools::tools_switch, local_tools::tools_remove, local_tools::tools_forget, local_tools::tools_close])
         .setup(move |app| {
             let handle = app.handle().clone();
             let over = override_url();
@@ -886,7 +890,8 @@ pub fn run() {
             let sep3 = PredefinedMenuItem::separator(app)?;
             let sep4 = PredefinedMenuItem::separator(app)?;
             let access = MenuItem::with_id(app, "computer", "Computer access…", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &access, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &update, &sep3, &quit])?;
+            let tools = MenuItem::with_id(app, "tools", "Local tools…", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &access, &tools, &notify, &sep1, &ws_live, &ws_demo, &sep2, &maps_apple, &maps_google, &sep4, &reload, &browser, &update, &sep3, &quit])?;
             updates::start(app.handle(), update.clone());
             let (ma, mg) = (maps_apple.clone(), maps_google.clone());
             let pick_maps = move |app: &AppHandle, m: MapsApp| {
@@ -908,6 +913,7 @@ pub fn run() {
                 .on_menu_event(move |app, ev| match ev.id().as_ref() {
                     "open" => show_main(app),
                     "computer" => drop(desk::show(app)),
+                    "tools" => drop(local_tools::show(app)),
                     "notify" => {
                         let on = notify_item.is_checked().unwrap_or(true);
                         app.state::<Shell>().notify.store(on, Ordering::Relaxed);
@@ -958,7 +964,9 @@ pub fn run() {
             if let tauri::RunEvent::Reopen { .. } = ev {
                 show_main(app);
             }
-            let _ = (app, ev);
+            if let tauri::RunEvent::Exit = ev {
+                local_tools::quit(app);
+            }
         });
 }
 

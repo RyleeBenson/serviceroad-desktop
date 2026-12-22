@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tools-close"
+description = "Enables the tools_close command without any pre-configured scope."
+commands.allow = ["tools_close"]
+
+[[permission]]
+identifier = "deny-tools-close"
+description = "Denies the tools_close command without any pre-configured scope."
+commands.deny = ["tools_close"]

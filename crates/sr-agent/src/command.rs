@@ -90,18 +90,25 @@ fn profile(f: &Fence, scratch: &Path) -> String {
     s
 }
 
+/// Where programs a person installed themselves usually are. An app opened from the Dock isn't told.
 #[cfg(target_os = "macos")]
-fn path_var() -> String {
+pub fn path_var() -> String {
     let mut v = vec!["/opt/homebrew/bin".to_string(), "/usr/local/bin".into(), "/usr/bin".into(), "/bin".into(), "/usr/sbin".into(), "/sbin".into()];
     if let Some(h) = dirs::home_dir() {
-        for d in [".volta/bin", ".cargo/bin", ".bun/bin", ".deno/bin", ".pyenv/shims", ".rbenv/shims"] {
+        for d in [".local/bin", ".volta/bin", ".cargo/bin", ".bun/bin", ".deno/bin", ".pyenv/shims", ".rbenv/shims"] {
             v.push(h.join(d).to_string_lossy().to_string());
         }
         let mut node: Vec<PathBuf> = std::fs::read_dir(h.join(".nvm/versions/node")).map(|r| r.flatten().map(|e| e.path().join("bin")).collect()).unwrap_or_default();
         node.sort();
         v.extend(node.into_iter().rev().map(|p| p.to_string_lossy().to_string()));
     }
+    v.push("/Library/Frameworks/Python.framework/Versions/Current/bin".into());
     v.join(":")
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn path_var() -> String {
+    std::env::var("PATH").unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]

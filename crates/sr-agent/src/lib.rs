@@ -10,6 +10,7 @@
 pub mod audit;
 pub mod command;
 pub mod desk;
+pub mod local;
 pub mod paths;
 pub mod policy;
 pub mod scan;

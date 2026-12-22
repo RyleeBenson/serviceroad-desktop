@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tools-window",
+  "description": "The app's own Local tools window (a page inside the app, never the Ops site): see, add, turn on, turn off and remove the tool servers on this computer.",
+  "windows": [
+    "tools"
+  ],
+  "permissions": [
+    "allow-tools-view",
+    "allow-tools-find",
+    "allow-tools-import",
+    "allow-tools-add",
+    "allow-tools-switch",
+    "allow-tools-remove",
+    "allow-tools-forget",
+    "allow-tools-close"
+  ]
+}

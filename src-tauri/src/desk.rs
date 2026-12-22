@@ -45,7 +45,8 @@ struct Saved {
 
 struct Waiting {
     id: String,
-    plan: Plan,
+    /// What the ask window shows.
+    show: Value,
     may_always: bool,
     answer: tokio::sync::oneshot::Sender<String>,
 }
@@ -79,7 +80,7 @@ impl Station {
     fn with<T>(&self, f: impl FnOnce(&mut Inner) -> T) -> R<T> {
         Ok(f(&mut *self.inner.lock().map_err(|_| AGAIN.to_string())?))
     }
-    fn desk(&self, app: &AppHandle) -> R<Desk> {
+    pub fn desk(&self, app: &AppHandle) -> R<Desk> {
         let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
         let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
         self.with(|i| {
@@ -92,24 +93,27 @@ impl Station {
     }
     fn save(&self, app: &AppHandle) -> R<()> {
         let text = self.with(|i| serde_json::to_string_pretty(&i.saved))?.map_err(|e| e.to_string())?;
-        let f = file(app)?;
-        let dir = f.parent().ok_or(AGAIN)?;
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let tmp = dir.join("computer.json.new");
-        let _ = std::fs::remove_file(&tmp);
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        use std::io::Write;
-        o.open(&tmp).and_then(|mut h| h.write_all(text.as_bytes()).and_then(|_| h.sync_all())).and_then(|_| std::fs::rename(&tmp, &f)).map_err(|e| format!("What you picked can't be saved on this computer: {e}"))
+        write_private(&file(app)?, &text)
     }
+}
+/// Written whole or not at all, and readable by this person only.
+pub fn write_private(f: &std::path::Path, text: &str) -> R<()> {
+    let dir = f.parent().ok_or(AGAIN)?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let tmp = f.with_extension("json.new");
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    use std::io::Write;
+    o.open(&tmp).and_then(|mut h| h.write_all(text.as_bytes()).and_then(|_| h.sync_all())).and_then(|_| std::fs::rename(&tmp, f)).map_err(|e| format!("What you picked can't be saved on this computer: {e}"))
 }
 
 fn file(app: &AppHandle) -> R<PathBuf> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("computer.json"))
 }
-fn random(n: usize) -> R<Vec<u8>> {
+pub fn random(n: usize) -> R<Vec<u8>> {
     let mut b = vec![0u8; n];
     getrandom::fill(&mut b).map_err(|e| format!("This computer can't make a key: {e}"))?;
     Ok(b)
@@ -133,6 +137,10 @@ pub fn start(app: &AppHandle) {
         }
     }
     app.manage(st.clone());
+    // Local tools first: the loop below tells Ops about them.
+    crate::local_tools::start(app);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move { crate::local_tools::recheck(&app2).await });
     if st.with(|i| i.saved.link.is_some()).unwrap_or(false) {
         work(app, &st);
     }
@@ -227,6 +235,7 @@ pub async fn desk_linked(app: AppHandle, window: tauri::WebviewWindow, st: tauri
     }
     st.save(&app)?;
     audit(&app, "computer_linked", json!({ "as": name }))?;
+    crate::local_tools::all_off(&app);
     work(&app, &st);
     Ok(())
 }
@@ -363,6 +372,7 @@ pub async fn desk_save(app: AppHandle, st: tauri::State<'_, Station>, picked: Pi
     if was_skip != picked.skip {
         note(&app, &st, if picked.skip { "Turned on running without asking, until the app closes" } else { "Turned off running without asking" }.into()).await;
     }
+    crate::local_tools::recheck(&app).await;
     if let Some(w) = app.get_webview_window("computer") {
         let _ = w.close();
     }
@@ -408,6 +418,7 @@ fn forget(app: &AppHandle, st: &Station) -> R<()> {
         i.limits = Limits::default();
     })?;
     settle(app, st, None, "gone");
+    crate::local_tools::all_off(app);
     st.save(app)?;
     audit(app, "computer_unlinked", json!({}))
 }
@@ -418,10 +429,18 @@ pub fn desk_question(app: AppHandle, st: tauri::State<'_, Station>) -> R<Option<
     let night = app.state::<crate::Shell>().night.load(Ordering::Relaxed);
     st.with(|i| {
         i.waiting.as_ref().map(|w| {
-            json!({ "id": w.id, "kind": w.plan.kind, "title": w.plan.title, "path": desk::short(&w.plan.path), "to": w.plan.to.as_ref().map(|p| desk::short(p)), "detail": w.plan.detail,
-                "in": desk::short(&w.plan.place), "folder": w.plan.place.file_name().map(|n| n.to_string_lossy().to_string()), "may_always": w.may_always, "replaces": w.plan.sha256.is_some(), "night": night, "sandboxed": sr_agent::command::SANDBOXED })
+            let mut v = w.show.clone();
+            v["id"] = w.id.clone().into();
+            v["may_always"] = w.may_always.into();
+            v["night"] = night.into();
+            v
         })
     })
+}
+/// What the ask window shows for a step on a file, or a command.
+fn shown(p: &Plan) -> Value {
+    json!({ "kind": p.kind, "title": p.title, "path": desk::short(&p.path), "to": p.to.as_ref().map(|p| desk::short(p)), "detail": p.detail,
+        "in": desk::short(&p.place), "folder": p.place.file_name().map(|n| n.to_string_lossy().to_string()), "replaces": p.sha256.is_some(), "sandboxed": sr_agent::command::SANDBOXED })
 }
 #[tauri::command]
 pub fn desk_answer(app: AppHandle, st: tauri::State<'_, Station>, id: String, answer: String) -> R<()> {
@@ -473,10 +492,10 @@ pub fn show(app: &AppHandle) -> R<()> {
     Ok(())
 }
 /// These windows only ever show the page that came with the app.
-fn local(u: &url::Url) -> bool {
+pub fn local(u: &url::Url) -> bool {
     u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost")
 }
-fn fit(w: &tauri::WebviewWindow) {
+pub fn fit(w: &tauri::WebviewWindow) {
     if let Ok(Some(m)) = w.current_monitor() {
         let h = m.work_area().size.to_logical::<f64>(m.scale_factor()).height;
         if let Ok(s) = w.inner_size().map(|s| s.to_logical::<f64>(w.scale_factor().unwrap_or(1.0))) {
@@ -488,7 +507,7 @@ fn fit(w: &tauri::WebviewWindow) {
     }
 }
 /// Rows the text takes in the ask window. Counted short of the 62 characters that fit, because lines break at words.
-fn rows(detail: &str) -> usize {
+pub fn rows(detail: &str) -> usize {
     detail.lines().map(|l| 1 + l.chars().count() / 52).sum()
 }
 fn show_ask(app: &AppHandle, lines: usize) -> R<()> {
@@ -528,6 +547,53 @@ async fn note(_app: &AppHandle, st: &Station, what: String) {
     let Ok(w) = web() else { return };
     if let Err(e) = w.post(format!("{}/api/computer/log", l.base)).bearer_auth(&l.key).json(&json!({ "what": what })).send().await {
         eprintln!("The company log missed a line: {e}");
+    }
+}
+
+pub async fn log(app: &AppHandle, what: String) {
+    note(app, &app.state::<Station>().inner().clone(), what).await;
+}
+/// Linked to a workspace, and the most its owner lets this person open.
+pub fn standing(app: &AppHandle) -> (bool, Option<Level>) {
+    app.state::<Station>().with(|i| (i.saved.link.is_some(), i.limits.level)).unwrap_or_default()
+}
+/// Send something to Ops as this computer. None when it isn't linked.
+pub async fn post(app: &AppHandle, path: &str, body: &Value) -> Option<R<u16>> {
+    let l = app.state::<Station>().with(|i| i.saved.link.clone()).ok().flatten()?;
+    let w = match web() {
+        Ok(w) => w,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(w.post(format!("{}{path}", l.base)).bearer_auth(&l.key).json(body).send().await.map(|r| r.status().as_u16()).map_err(|e| offline(&e)))
+}
+
+/// Who is waiting for an answer, to know when they stop.
+pub struct Asker<'a> {
+    web: &'a reqwest::Client,
+    link: &'a Link,
+    at: &'a str,
+    id: &'a str,
+}
+impl Asker<'_> {
+    /// Comes back when Ops no longer waits for this step.
+    pub async fn unwanted(&self) {
+        loop {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            if !wanted(self.web, self.link, self.at).await {
+                return;
+            }
+        }
+    }
+}
+/// Put a question to the person: "once", "always", "deny", or "gone" when Ops stopped waiting.
+pub async fn question(app: &AppHandle, st: &Station, a: &Asker<'_>, show: Value, may_always: bool, lines: usize) -> String {
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    if st.with(|i| i.waiting = Some(Waiting { id: a.id.into(), show, may_always, answer: tx })).is_err() || show_ask(app, lines).is_err() {
+        return "The question could not be shown.".into();
+    }
+    tokio::select! {
+        r = &mut rx => r.unwrap_or_else(|_| "gone".into()),
+        _ = a.unwanted() => { settle(app, st, Some(a.id), "gone"); "gone".into() }
     }
 }
 
@@ -574,13 +640,21 @@ fn work(app: &AppHandle, st: &Station) {
             }
             // No readable limits means no access.
             let limits: Limits = serde_json::from_value(v["limits"].clone()).unwrap_or_default();
-            let _ = st.with(|i| {
+            let moved = st.with(|i| {
                 i.trouble.clear();
                 if !limits.may_skip {
                     i.skip = false;
                 }
+                let moved = i.limits != limits;
                 i.limits = limits;
-            });
+                moved
+            }).unwrap_or(false);
+            if moved {
+                // The owner's change can shut local tools, or open a folder one of them runs from.
+                crate::local_tools::limits_changed(&app);
+                crate::local_tools::recheck(&app).await;
+            }
+            crate::local_tools::tick(&app);
             if let Some(id) = v["id"].as_str() {
                 step(&app, &st, &web, &l, id, &v["call"]).await;
             }
@@ -613,6 +687,7 @@ async fn step(app: &AppHandle, st: &Station, web: &reqwest::Client, l: &Link, id
     let body = match st.desk(app) {
         Err(e) => json!({ "ok": false, "answer": "refused", "title": call["tool"], "error": e }),
         Ok(d) if call["tool"] == "places" => json!({ "ok": true, "answer": "looked", "title": "Checked what is open", "result": places(&d) }),
+        Ok(_) if call["tool"] == "mcp" => crate::local_tools::act(app, st, &Asker { web, link: l, at: &at, id }, call).await,
         Ok(d) => match serde_json::from_value::<Call>(call.clone()) {
             Err(e) => json!({ "ok": false, "answer": "refused", "title": call["tool"], "error": format!("That step can't be read: {e}") }),
             Ok(c) => act(app, st, web, l, &at, id, d, c).await,
@@ -655,17 +730,7 @@ async fn act(app: &AppHandle, st: &Station, web: &reqwest::Client, l: &Link, at:
             (p, a)
         }
         Verdict::Ask(p) => {
-            let (tx, mut rx) = tokio::sync::oneshot::channel();
-            let q = Waiting { id: id.into(), may_always: p.can_always, plan: p.clone(), answer: tx };
-            if st.with(|i| i.waiting = Some(q)).is_err() || show_ask(app, rows(&p.detail)).is_err() {
-                return no(p.title, "refused", "The question could not be shown.".into());
-            }
-            let said = loop {
-                tokio::select! {
-                    a = &mut rx => break a.unwrap_or_else(|_| "gone".into()),
-                    _ = tokio::time::sleep(Duration::from_secs(4)) => if !wanted(web, l, at).await { settle(app, st, Some(id), "gone"); }
-                }
-            };
+            let said = question(app, st, &Asker { web, link: l, at, id }, shown(&p), p.can_always, rows(&p.detail)).await;
             match said.as_str() {
                 "once" => (p, "once"),
                 "always" if p.can_always => {
@@ -677,6 +742,7 @@ async fn act(app: &AppHandle, st: &Station, web: &reqwest::Client, l: &Link, at:
                     (p, "always")
                 }
                 "gone" => return no(p.title, "refused", "It was stopped before it was answered.".into()),
+                e if e != "deny" && e != "always" => return no(p.title, "refused", e.into()),
                 _ => return no(p.title, "denied", "The person said no.".into()),
             }
         }

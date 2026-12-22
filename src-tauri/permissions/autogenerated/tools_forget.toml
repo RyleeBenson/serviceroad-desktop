@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tools-forget"
+description = "Enables the tools_forget command without any pre-configured scope."
+commands.allow = ["tools_forget"]
+
+[[permission]]
+identifier = "deny-tools-forget"
+description = "Denies the tools_forget command without any pre-configured scope."
+commands.deny = ["tools_forget"]
