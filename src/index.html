@@ -6,11 +6,12 @@
 <title>OSMOSIS</title>
 <style>
   /* OSMOSIS light colours (31-brand/logos/osmosis/README.md), to match the web app that loads next. */
-  :root { --paper: #F1F3F8; --card: #FFFFFF; --ink: #0C1238; --muted: #4C5479; --accent: #1B2FC4; --line: #D5DAEA; }
+  :root { --paper: #F1F3F8; --card: #FFFFFF; --ink: #0C1238; --muted: #4C5479; --accent: #1B2FC4; --line: #D5DAEA; --bg: var(--paper); }
   html, body { margin: 0; height: 100%; }
   /* Transparent on Windows so the Mica backdrop shows while the Ops app loads. */
   body { background: var(--paper); color: var(--ink); font: 400 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; display: grid; place-items: center; }
   body.mica { background: transparent; }
+  html:has(body.mica) { background: transparent !important; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 28px 32px; width: min(420px, 86vw); box-shadow: 0 1px 2px rgba(17,17,17,.06); }
   .mark { color: var(--accent); }
   .mark svg { display: block; height: 20px; width: auto; }
@@ -30,6 +31,8 @@
   .choice .opt.alt:hover { border-color: var(--muted); }
   code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
 </style>
+<link rel="stylesheet" href="glass.css">
+<script src="glass.js"></script>
 </head>
 <body>
   <main class="card" aria-live="polite">

@@ -1,7 +1,7 @@
 {
   "name": "serviceroad-desktop",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "OSMOSIS by Service Road, for Windows and macOS (Tauri 2 shell around the web app).",
   "scripts": {
     "tauri": "tauri",

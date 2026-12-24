@@ -291,11 +291,12 @@ pub async fn desk_show(app: AppHandle, st: tauri::State<'_, Station>, path: Stri
 #[tauri::command]
 pub fn desk_view(app: AppHandle, st: tauri::State<'_, Station>) -> R<Value> {
     let night = app.state::<crate::Shell>().night.load(Ordering::Relaxed);
+    let solid = crate::solid(&app);
     st.with(|i| {
         let r = &i.saved.rules;
         json!({
             "linked": i.saved.link.is_some(), "name": i.saved.link.as_ref().map(|l| l.name.clone()).unwrap_or_else(computer_name),
-            "chosen": i.saved.chosen, "limits": i.limits, "skip": i.skip, "trouble": i.trouble, "now": i.now, "night": night, "mac": cfg!(target_os = "macos"), "sandboxed": sr_agent::command::SANDBOXED,
+            "chosen": i.saved.chosen, "limits": i.limits, "skip": i.skip, "trouble": i.trouble, "now": i.now, "night": night, "solid": solid, "mac": cfg!(target_os = "macos"), "sandboxed": sr_agent::command::SANDBOXED,
             "folders": r.folders.iter().map(|f| json!({ "path": f.root, "name": desk::short(&f.root), "level": f.level })).collect::<Vec<_>>(),
             "whole": r.whole,
             "always": r.always.iter().map(|a| json!({ "in": desk::short(&a.root), "kind": a.kind, "command": a.command })).collect::<Vec<_>>(),
@@ -427,12 +428,14 @@ fn forget(app: &AppHandle, st: &Station) -> R<()> {
 #[tauri::command]
 pub fn desk_question(app: AppHandle, st: tauri::State<'_, Station>) -> R<Option<Value>> {
     let night = app.state::<crate::Shell>().night.load(Ordering::Relaxed);
+    let solid = crate::solid(&app);
     st.with(|i| {
         i.waiting.as_ref().map(|w| {
             let mut v = w.show.clone();
             v["id"] = w.id.clone().into();
             v["may_always"] = w.may_always.into();
             v["night"] = night.into();
+            v["solid"] = solid.into();
             v
         })
     })
@@ -472,6 +475,7 @@ pub fn show(app: &AppHandle) -> R<()> {
     }
     let w = WebviewWindowBuilder::new(app, "computer", WebviewUrl::App("computer.html".into()))
         .title("Computer access")
+        .theme(crate::look(app))
         .inner_size(760.0, 860.0)
         .min_inner_size(560.0, 520.0)
         .center()
@@ -516,7 +520,7 @@ fn show_ask(app: &AppHandle, lines: usize) -> R<()> {
     if let Some(w) = app.get_webview_window("ask") {
         let _ = w.destroy();
     }
-    let w = WebviewWindowBuilder::new(app, "ask", WebviewUrl::App("ask.html".into())).title(format!("{} is asking", crate::AGENT)).inner_size(560.0, tall).min_inner_size(460.0, 260.0).center().always_on_top(true).on_navigation(local).build().map_err(|e| e.to_string())?;
+    let w = WebviewWindowBuilder::new(app, "ask", WebviewUrl::App("ask.html".into())).title(format!("{} is asking", crate::AGENT)).theme(crate::look(app)).inner_size(560.0, tall).min_inner_size(460.0, 260.0).center().always_on_top(true).on_navigation(local).build().map_err(|e| e.to_string())?;
     fit(&w);
     let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     // Closing the window without an answer is a no.

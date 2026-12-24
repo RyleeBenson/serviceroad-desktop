@@ -536,7 +536,7 @@ pub fn show(app: &AppHandle) -> R<()> {
         let _ = w.unminimize();
         return w.set_focus().map_err(|e| e.to_string());
     }
-    let w = WebviewWindowBuilder::new(app, "tools", WebviewUrl::App("tools.html".into())).title("Local tools").inner_size(720.0, 760.0).min_inner_size(520.0, 480.0).center().on_navigation(crate::desk::local).build().map_err(|e| e.to_string())?;
+    let w = WebviewWindowBuilder::new(app, "tools", WebviewUrl::App("tools.html".into())).title("Local tools").theme(crate::look(app)).inner_size(720.0, 760.0).min_inner_size(520.0, 480.0).center().on_navigation(crate::desk::local).build().map_err(|e| e.to_string())?;
     crate::desk::fit(&w);
     let app = app.clone();
     w.on_window_event(move |e| {
@@ -565,7 +565,7 @@ pub async fn tools_view(app: AppHandle, st: tauri::State<'_, Tools>) -> R<Value>
         json!({ "key": t.key, "name": t.name, "line": local::shown(&t.command, &t.args), "env": t.env, "on": t.on, "print": if t.on { String::new() } else { t.print().unwrap_or_default() }, "count": t.tools.len(), "blocked": blocked, "why": t.why_off, "missing": local::program(&t.command).err(),
             "always": t.always.keys().collect::<Vec<_>>() })
     }).collect();
-    Ok(st.with(|i| json!({ "linked": linked, "off": linked && level.is_none(), "servers": servers, "trouble": i.trouble, "busy": i.busy, "night": app.state::<crate::Shell>().night.load(Ordering::Relaxed), "runners": local::RUNNERS, "mac": cfg!(target_os = "macos"), "most": MOST })))
+    Ok(st.with(|i| json!({ "linked": linked, "off": linked && level.is_none(), "servers": servers, "trouble": i.trouble, "busy": i.busy, "night": app.state::<crate::Shell>().night.load(Ordering::Relaxed), "solid": crate::solid(&app), "runners": local::RUNNERS, "mac": cfg!(target_os = "macos"), "most": MOST })))
 }
 
 fn clean_name(s: &str) -> String {

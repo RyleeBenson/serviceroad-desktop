@@ -1,0 +1,30 @@
+/* Liquid glass for the app's own windows, matching web/src/glass.css in the Ops app. Linked after each page's own
+ styles. Cards are see-through fill over one still, blurred Passage ring, so nothing here blurs live while it
+ scrolls. Take the four <link> lines out to undo. glass.js turns this whole file off for more contrast, reduced transparency
+ and Ops' Solid. Never wrap it in a (prefers-reduced-transparency) query: the Mac's WebKit doesn't know that one,
+ so even its "not" is false and no glass shows. */
+:root { --g-still: linear-gradient(180deg, rgba(255,255,255,.80), rgba(255,255,255,.62)); --g-ctl: linear-gradient(180deg, rgba(255,255,255,.90), rgba(255,255,255,.55)); --g-rim: inset 0 1px 0 #fff, inset 1px 0 0 rgba(255,255,255,.75), inset -1px 0 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(255,255,255,.65), inset 0 -10px 18px -16px rgba(61,83,230,.34), 0 0 0 .75px rgba(27,47,160,.15); --g-foot: inset 0 1px 0 #fff, 0 -.75px 0 rgba(27,47,160,.15); --g-drop: 0 1px 2px rgba(12,18,56,.05), 0 14px 34px -14px rgba(20,34,140,.24); --g-field: rgba(255,255,255,.72); --g-well: rgba(27,47,160,.07); --g-field-line: rgba(12,18,56,.17); --g-tint: linear-gradient(180deg, #3D53E6, #1B2FC4 55%, #1728A8); --g-tint-rim: inset 0 1px 0 rgba(255,255,255,.55), inset 0 0 0 .75px rgba(255,255,255,.18), inset 0 -8px 12px -8px rgba(150,170,255,.65), 0 8px 18px -8px rgba(27,47,196,.60); --muted: #394166; }
+.night { --g-still: linear-gradient(180deg, rgba(38,45,92,.52), rgba(21,26,58,.52)); --g-ctl: linear-gradient(180deg, rgba(157,169,255,.20), rgba(157,169,255,.08)); --g-rim: inset 0 1px 0 rgba(214,221,255,.34), inset 1px 0 0 rgba(214,221,255,.12), inset -1px 0 0 rgba(214,221,255,.08), inset 0 -1px 0 rgba(214,221,255,.14), inset 0 -14px 24px -18px rgba(120,138,255,.55), 0 0 0 .75px rgba(0,0,0,.5); --g-foot: inset 0 1px 0 rgba(214,221,255,.34); --g-drop: 0 16px 36px -16px rgba(0,0,0,.7); --g-field: rgba(9,11,26,.42); --g-well: rgba(5,7,18,.55); --g-field-line: rgba(190,200,255,.20); --g-tint: linear-gradient(180deg, #C6CEFF, #9DA9FF 55%, #8593F5); --g-tint-rim: inset 0 1px 0 rgba(255,255,255,.8), inset 0 -8px 12px -8px rgba(255,255,255,.45), 0 8px 22px -8px rgba(120,138,255,.55); --muted: #BAC0E2; }
+html { background: var(--bg); }
+body { background: transparent; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 140 140'%3E%3Cfilter id='b' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='3.4'/%3E%3C/filter%3E%3Cg fill='none' stroke='%234863FF' stroke-width='13' filter='url(%23b)'%3E%3Cpath stroke-opacity='.40' d='M90.61 34.41A43.5 43.5 0 1 1 65.59 9.39'/%3E%3Cpath stroke-opacity='.32' d='M28.66 52.62A21.5 21.5 0 1 1 47.38 71.34'/%3E%3C/g%3E%3C/svg%3E") no-repeat right -190px top -210px / 760px 760px,
+    radial-gradient(420px 520px at 0 100%, rgba(72,99,255,.28), transparent 72%), radial-gradient(360px 360px at 0 0, rgba(125,146,255,.30), transparent 74%); }
+.night body::before {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 140 140'%3E%3Cfilter id='b' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='3.4'/%3E%3C/filter%3E%3Cg fill='none' stroke='%233A50F0' stroke-width='13' filter='url(%23b)'%3E%3Cpath stroke-opacity='.62' d='M90.61 34.41A43.5 43.5 0 1 1 65.59 9.39'/%3E%3Cpath stroke-opacity='.46' d='M28.66 52.62A21.5 21.5 0 1 1 47.38 71.34'/%3E%3C/g%3E%3C/svg%3E") no-repeat right -190px top -210px / 760px 760px,
+    radial-gradient(420px 520px at 0 100%, rgba(40,62,220,.44), transparent 72%), radial-gradient(360px 360px at 0 0, rgba(70,92,240,.32), transparent 74%); }
+body.mica::before { opacity: .55; }      /* Windows 11 draws its own backdrop behind the loading window */
+.card, .opt, .folders, .box, pre, .fields { background: var(--g-still); border: 0; border-radius: 18px; box-shadow: var(--g-rim), var(--g-drop); }
+.card { border-radius: 26px; }
+.opt:has(:checked) { background: var(--g-ctl); box-shadow: var(--g-rim), 0 0 0 2px var(--accent), var(--g-drop); }
+.cmd { border-radius: 12px; box-shadow: none; background: var(--g-well); }
+.btn, .choice .opt.alt { border: 0; border-radius: 999px; background: var(--g-ctl); box-shadow: var(--g-rim); }
+.btn.cta, #offline button, .choice .opt:not(.alt) { border: 0; border-radius: 999px; background: var(--g-tint); box-shadow: var(--g-tint-rim); }
+.choice .opt:not(.alt), .choice .opt.alt { border-radius: 20px; }
+.row select, input[type=text], input[type=password] { background: var(--g-field); border-color: var(--g-field-line); border-radius: 12px; }
+.warn { border-radius: 14px; }
+main ~ footer { background: var(--g-still); border-top: 0; box-shadow: var(--g-foot); }   /* only its top edge: the window cuts the rest */
+/* The plain buttons answered a hover with their border, which glass doesn't have. */
+.btn:hover:not(:disabled), .choice .opt:hover:not(:disabled), #offline button:hover { filter: brightness(.965); }
+.night .btn:hover:not(:disabled) { filter: brightness(1.18); }
+.btn.cta:hover:not(:disabled), .choice .opt:not(.alt):hover:not(:disabled), #offline button:hover { filter: brightness(1.12); }

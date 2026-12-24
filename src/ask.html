@@ -20,6 +20,8 @@
   footer .sp { flex: 1; }
   #always { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
+<link rel="stylesheet" href="glass.css">
+<script src="glass.js"></script>
 </head>
 <body>
 <main><h1 id="title">One moment</h1><p class="where" id="where"></p><pre id="detail" hidden tabindex="0"></pre><div class="fields" id="fields" hidden tabindex="0"></div><p class="note" id="more" hidden>There is more. Scroll to read all of it.</p><p class="note" id="note"></p></main>
@@ -29,7 +31,7 @@
   let id = null;
   call('desk_question').then(q => {
     if (!q) { $('title').textContent = 'Nothing to answer'; return; }
-    id = q.id; document.documentElement.classList.toggle('night', q.night);
+    id = q.id; document.documentElement.classList.toggle('night', q.night); glass(q.solid);
     $('title').textContent = `${q.title}?`;
     $('where').textContent = q.to ? '' : q.path;
     // A step in a local tool, or a tool server that changed: what goes with it, one name and value under the other.

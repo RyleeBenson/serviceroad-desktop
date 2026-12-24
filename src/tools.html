@@ -43,6 +43,8 @@
   footer .msg { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
   @media (max-width: 640px) { main { padding: 24px 20px; } footer { padding: 12px 20px; } .set { grid-template-columns: 1fr 1fr; } }
 </style>
+<link rel="stylesheet" href="glass.css">
+<script src="glass.js"></script>
 </head>
 <body>
 <main><div class="in">
@@ -103,7 +105,7 @@
     a.append(rm); o.append(a); d.append(o); return d;
   }
   function draw(v) {
-    V = v; document.documentElement.classList.toggle('night', v.night);
+    V = v; document.documentElement.classList.toggle('night', v.night); glass(v.solid);
     const t = !v.linked ? 'This computer isn\'t linked to a workspace yet. In OSMOSIS, open Settings, then Computers.' : v.off ? 'Your company\'s owner has turned computer access off for you, so OSMO can\'t use these.' : v.trouble;
     $('trouble').hidden = !t; $('trouble').textContent = t;
     $('list').replaceChildren(...(v.servers.length ? v.servers.map(server) : [el('p', 'empty', 'Nothing here yet.')]));

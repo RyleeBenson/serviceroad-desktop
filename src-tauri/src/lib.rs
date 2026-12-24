@@ -83,6 +83,31 @@ struct Shell {
     apple_maps: AtomicBool,
     /// The Ops page's look is Night (dark title bar).
     night: AtomicBool,
+    /// Settings > Appearance in Ops is Solid, not Glass.
+    solid: AtomicBool,
+}
+
+/// No glass in the app's own windows: Ops is set to Solid, or the Mac is set
+/// to Reduce transparency or Increase contrast. WebKit can't tell a page the
+/// first; WebView2 answers both itself (src/glass.js).
+pub fn solid(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    let mac = unsafe {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let less: bool = msg_send![ws, accessibilityDisplayShouldReduceTransparency];
+        let more: bool = msg_send![ws, accessibilityDisplayShouldIncreaseContrast];
+        less || more
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mac = false;
+    mac || app.state::<Shell>().solid.load(Ordering::Relaxed)
+}
+
+/// The title bar for a new window: the Ops page's look, not the computer's own
+/// light or dark, which would put a black bar on a Paper window.
+pub fn look(app: &AppHandle) -> Option<tauri::Theme> {
+    Some(if app.state::<Shell>().night.load(Ordering::Relaxed) { tauri::Theme::Dark } else { tauri::Theme::Light })
 }
 
 static VIEWERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -153,7 +178,7 @@ fn open_viewer(app: &AppHandle, features: tauri::webview::NewWindowFeatures, sta
         .window_features(features)
         .title(PRODUCT)
         .min_inner_size(480.0, 360.0)
-        .theme(Some(if app.state::<Shell>().night.load(Ordering::Relaxed) { tauri::Theme::Dark } else { tauri::Theme::Light }))
+        .theme(look(app))
         .disable_drag_drop_handler()
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(if title.trim().is_empty() { PRODUCT } else { &title });
@@ -406,10 +431,12 @@ fn wire_signed_in(app: AppHandle) {
 }
 
 /// Called by the Ops page when its look is Paper or Night (`<html
-/// data-theme="night">`), so the window's title bar (and the Mica tint on
+/// data-theme="night">`) or Glass or Solid (`data-glass="off"`, for the app's
+/// own windows), so the window's title bar (and the Mica tint on
 /// Windows) matches the page. Viewer windows opened later use the same look.
 #[tauri::command]
-fn page_theme(app: AppHandle, night: bool) {
+fn page_theme(app: AppHandle, night: bool, solid: Option<bool>) {
+    app.state::<Shell>().solid.store(solid.unwrap_or(false), Ordering::Relaxed);
     app.state::<Shell>().night.store(night, Ordering::Relaxed);
     let theme = Some(if night { tauri::Theme::Dark } else { tauri::Theme::Light });
     for w in app.webview_windows().values() {
@@ -519,7 +546,7 @@ fn show_main(app: &AppHandle) {
 /// Script injected into every page the window loads, before the page's own
 /// scripts. On the local loading screen it hands over the target address; on
 /// the Ops site it watches the ticket list and reports new tickets.
-fn init_script(target: &Url, first_run: bool) -> String {
+fn init_script(target: &Url, first_run: bool, solid: bool) -> String {
     let target_json = serde_json::to_string(target.as_str()).unwrap();
     let ops_hosts_json = serde_json::to_string(OPS_HOSTS).unwrap();
     // Mac: the menu bar owns Ctrl+Cmd+S and Cmd+Shift+A and sends
@@ -536,7 +563,7 @@ fn init_script(target: &Url, first_run: bool) -> String {
   // version and updater: 0.1.7 and later update themselves. A page that sees
   // __SR_DESKTOP__ without a version is on 0.1.6 or older and can offer the
   // download instead.
-  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true, computer: true, desk: true }};
+  window.__SR_DESKTOP__ = {{ target: TARGET, firstRun: {first_run}, menuShortcuts: {menu_shortcuts}, version: {version_json}, updater: true, computer: true, desk: true, solid: {solid} }};
   // Right-click: the browser's own menu (Back, Save as, Print) has no place in
   // the app. Keep it where it's useful: in text fields and on selected text,
   // for cut, copy and paste.
@@ -567,10 +594,12 @@ fn init_script(target: &Url, first_run: bool) -> String {
   {{
     let last = null;
     const tell = () => {{
-      const night = document.documentElement.dataset.theme === 'night';
-      if (night !== last) {{ last = night; invoke('page_theme', {{ night }}).catch(() => {{}}); }}
+      const look = document.documentElement.dataset, night = look.theme === 'night', solid = look.glass === 'off', now = `${{night}} ${{solid}}`;
+      if (now !== last) {{ last = now; invoke('page_theme', {{ night, solid }}).catch(() => {{}}); }}
     }};
-    new MutationObserver(tell).observe(document.documentElement, {{ attributes: true, attributeFilter: ['data-theme'] }});
+    // Watch the document, not <html>: WebView2 runs this before <html> exists, and
+    // observing nothing throws, which stopped everything below it on Windows.
+    new MutationObserver(tell).observe(document, {{ attributes: true, subtree: true, attributeFilter: ['data-theme', 'data-glass'] }});
     document.addEventListener('DOMContentLoaded', tell);
   }}
 
@@ -686,6 +715,7 @@ pub fn run() {
                 told_signed_out: AtomicBool::new(false),
                 apple_maps: AtomicBool::new(maps_app == MapsApp::Apple),
                 night: AtomicBool::new(false),
+                solid: AtomicBool::new(false),
             });
 
             // Main window: native Windows 11 title bar (keeps Snap Layouts),
@@ -708,7 +738,7 @@ pub fn run() {
                 // never passes drops to the page on Windows. The shell doesn't
                 // use Tauri's drop events.
                 .disable_drag_drop_handler()
-                .initialization_script(init_script(&target, first_run))
+                .initialization_script(init_script(&target, first_run, solid(&handle)))
                 // A page that loads while an update waits shows the update bar.
                 .on_page_load(|w, p| {
                     if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
@@ -1039,22 +1069,30 @@ mod tests {
 
     #[test]
     fn init_script_carries_first_run_and_ops_hosts() {
-        let s = init_script(&Url::parse(DEMO_URL).unwrap(), true);
+        let s = init_script(&Url::parse(DEMO_URL).unwrap(), true, false);
         assert!(s.contains("firstRun: true"));
         assert!(s.contains("\"solutions.serviceroad.ca\""));
-        assert!(init_script(&Url::parse(LIVE_URL).unwrap(), false).contains("firstRun: false"));
+        assert!(init_script(&Url::parse(LIVE_URL).unwrap(), false, false).contains("firstRun: false"));
+    }
+
+    /// On Windows the script runs before `<html>` exists: only callbacks may touch it.
+    #[test]
+    fn page_script_needs_no_html_element_to_start() {
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false, false);
+        assert!(s.contains(".observe(document, "));
+        assert_eq!(s.matches("document.documentElement").count(), 1, "only inside tell()");
     }
 
     #[test]
     fn print_goes_to_the_shell_on_mac() {
-        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false, false);
         assert!(s.contains("invoke('print_page')"));
         assert_eq!(s.contains("if (true) window.print"), cfg!(target_os = "macos"));
     }
 
     #[test]
     fn wire_watcher_skips_sample_old_and_bulk_tickets() {
-        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false, false);
         assert!(s.contains("!Number(t.sample)"));
         assert!(s.contains("unseen.length > BULK ? []"));
         assert!(s.contains("t.created_at || t.updated_at"));
@@ -1086,7 +1124,7 @@ mod tests {
 
     #[test]
     fn main_window_carries_old_links_to_the_new_address() {
-        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false);
+        let s = init_script(&Url::parse(LIVE_URL).unwrap(), false, false);
         assert!(s.contains("location.hostname === \"solutions.serviceroad.ca\""));
         assert!(s.contains("!location.pathname.startsWith('/api/')"));
         assert!(s.contains("\"app.serviceroad.ca\""));

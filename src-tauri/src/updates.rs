@@ -172,36 +172,39 @@ pub fn on_page_load(webview: &Webview) {
     let Some(state) = app.try_state::<Updates>() else { return };
     let waiting = state.pending.lock().ok().and_then(|p| p.as_ref().map(|(u, _)| u.version.clone()));
     if let Some(v) = waiting {
-        let _ = webview.eval(bar_script(&v, false));
+        let _ = webview.eval(bar_script(&v, false, crate::solid(app)));
     }
 }
 
 fn show_bar_everywhere(app: &AppHandle, version: &str) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.eval(bar_script(version, true));
+        let _ = w.eval(bar_script(version, true, crate::solid(app)));
     }
 }
 
 /// A small bar in the bottom right corner, OSMOSIS dark colours. `force` shows it
 /// even after "Later" (the person asked from the tray menu).
-fn bar_script(version: &str, force: bool) -> String {
+fn bar_script(version: &str, force: bool, solid: bool) -> String {
     let v = serde_json::to_string(version).unwrap_or_else(|_| "\"\"".into());
     format!(
         r#"(() => {{
   if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
-  const V = {v}, FORCE = {force};
+  const V = {v}, FORCE = {force}, SOLID = {solid};
   if (!FORCE && sessionStorage.getItem('sr-desktop:update-later') === V) return;
   const show = () => {{
     if (document.getElementById('sr-desktop-update')) return;
     const bar = document.createElement('div');
     bar.id = 'sr-desktop-update';
     bar.setAttribute('role', 'status');
+    if (SOLID) bar.className = 'solid';
     bar.innerHTML = '<div class="t"><b>OSMOSIS ' + V.replace(/[^0-9A-Za-z.\-]/g, '') + ' is ready</b><span>Restart to update. It takes a few seconds.</span></div><button class="go" type="button">Restart now</button><button class="later" type="button">Later</button>';
     const css = document.createElement('style');
-    css.textContent = `#sr-desktop-update{{position:fixed;right:20px;bottom:20px;z-index:2147483647;display:flex;align-items:center;gap:12px;max-width:440px;padding:14px 14px 14px 18px;background:#12152A;color:#EEF0FA;border:1px solid #2A2F52;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;animation:sr-up-in 200ms cubic-bezier(0.22,1,0.36,1)}}
-#sr-desktop-update .t{{display:flex;flex-direction:column;gap:2px;flex:1}}#sr-desktop-update span{{color:#A3A9CC;font-size:13px}}
-#sr-desktop-update button{{font:inherit;font-weight:600;border-radius:8px;padding:8px 12px;cursor:pointer;border:0;white-space:nowrap}}
-#sr-desktop-update .go{{background:#9DA9FF;color:#0C1238}}#sr-desktop-update .later{{background:transparent;color:#A3A9CC}}
+    css.textContent = `#sr-desktop-update{{position:fixed;right:20px;bottom:20px;z-index:2147483647;display:flex;align-items:center;gap:12px;max-width:440px;padding:14px 14px 14px 18px;background:linear-gradient(180deg,rgba(34,41,88,.89),rgba(15,19,45,.92));-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);color:#EEF0FA;border:0;border-radius:24px;box-shadow:inset 0 1px 0 rgba(214,221,255,.38),inset 0 0 0 .75px rgba(214,221,255,.16),inset 0 -14px 24px -18px rgba(120,138,255,.55),0 18px 44px -10px rgba(0,0,0,.5);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;animation:sr-up-in 200ms cubic-bezier(0.22,1,0.36,1)}}
+#sr-desktop-update .t{{display:flex;flex-direction:column;gap:2px;flex:1}}#sr-desktop-update span{{color:#C3C9EA;font-size:13px}}
+#sr-desktop-update button{{font:inherit;font-weight:600;border-radius:999px;padding:8px 14px;cursor:pointer;border:0;white-space:nowrap}}
+#sr-desktop-update .go{{background:linear-gradient(180deg,#C6CEFF,#9DA9FF 55%,#8593F5);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);color:#0C1238}}#sr-desktop-update .later{{background:transparent;color:#C3C9EA}}
+[data-glass=off] #sr-desktop-update,#sr-desktop-update.solid{{background:#12152A;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){{#sr-desktop-update{{background:#12152A;-webkit-backdrop-filter:none;backdrop-filter:none}}}}
 #sr-desktop-update button:focus-visible{{outline:2px solid #9DA9FF;outline-offset:2px}}
 @keyframes sr-up-in{{from{{opacity:0;transform:translateY(8px)}}to{{opacity:1;transform:none}}}}
 @media (prefers-reduced-motion:reduce){{#sr-desktop-update{{animation:none}}}}`;

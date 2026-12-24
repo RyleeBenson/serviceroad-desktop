@@ -1,6 +1,6 @@
 [package]
 name = "serviceroad-desktop"
-version = "0.2.2"
+version = "0.2.3"
 description = "OSMOSIS by Service Road"
 edition = "2021"
 publish = false

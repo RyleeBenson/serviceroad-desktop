@@ -37,6 +37,8 @@
   footer .msg { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.4; }
   @media (max-width: 640px) { main { padding: 24px 20px; } footer { padding: 12px 20px; } .three { grid-template-columns: 1fr; } }
 </style>
+<link rel="stylesheet" href="glass.css">
+<script src="glass.js"></script>
 </head>
 <body>
 <main><div class="in">
@@ -125,7 +127,7 @@
     $('msg').className = 'msg mute';
   }
   function fill(v) {
-    V = v; document.documentElement.classList.toggle('night', v.night);
+    V = v; document.documentElement.classList.toggle('night', v.night); glass(v.solid);
     $('bin').textContent = v.mac ? 'Trash' : 'Recycle Bin';
     const most = v.limits.level;
     for (const i of all('level')) i.disabled = most === null || RANK[i.value] > RANK[most];
